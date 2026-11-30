@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../../core/di/injection.dart';
 import '../../../core/network/manga_api_service.dart';
+import '../../../core/services/network_status_service.dart';
 import '../../manga_detail/models/manga_detail.dart';
 import '../../manga_detail/services/manga_detail_service.dart';
 import '../models/progression.dart';
@@ -10,6 +12,8 @@ class HistoryController extends ChangeNotifier {
   final ProgressionService _progressionService;
   final MangaApiService _apiService;
   final MangaDetailService _detailService;
+  final NetworkStatusService? _networkService;
+  StreamSubscription<bool>? _networkSub;
 
   bool _disposed = false;
 
@@ -29,10 +33,24 @@ class HistoryController extends ChangeNotifier {
     ProgressionService? progressionService,
     MangaApiService? apiService,
     MangaDetailService? detailService,
+    NetworkStatusService? networkStatusService,
   })  : _progressionService = progressionService ?? getIt<ProgressionService>(),
         _apiService = apiService ?? getIt<MangaApiService>(),
-        _detailService = detailService ?? getIt<MangaDetailService>() {
+        _detailService = detailService ?? getIt<MangaDetailService>(),
+        _networkService = networkStatusService ??
+            (getIt.isRegistered<NetworkStatusService>()
+                ? getIt<NetworkStatusService>()
+                : null) {
     _progressionService.addListener(_onProgressionServiceChanged);
+    _networkSub = _networkService?.onStatusChange.listen(_onNetworkStatusChanged);
+  }
+
+  bool get _isOffline => _networkService != null && !_networkService.isOnline;
+
+  void _onNetworkStatusChanged(bool isOnline) {
+    if (!_disposed && isOnline) {
+      loadHistory(forceSync: true);
+    }
   }
 
   void _onProgressionServiceChanged() {
@@ -61,6 +79,7 @@ class HistoryController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _networkSub?.cancel();
     _progressionService.removeListener(_onProgressionServiceChanged);
     super.dispose();
   }
@@ -157,15 +176,17 @@ class HistoryController extends ChangeNotifier {
         try {
           final cached = await _detailService.getDetail(progression.mangaId);
           if (cached != null) {
-            // Background fetch fresh detail
-            _apiService.getMangaDetail(progression.mangaId).then((data) {
-              final fresh = MangaDetail.fromMap(data);
-              _detailService.saveDetail(fresh);
-              _mangaDetailsMap[progression.mangaId] = fresh;
-              _safeNotifyListeners();
-            }).catchError((_) {});
+            if (!_isOffline) {
+              // Background fetch fresh detail
+              _apiService.getMangaDetail(progression.mangaId).then((data) {
+                final fresh = MangaDetail.fromMap(data);
+                _detailService.saveDetail(fresh);
+                _mangaDetailsMap[progression.mangaId] = fresh;
+                _safeNotifyListeners();
+              }).catchError((_) {});
+            }
             return MapEntry(progression.mangaId, cached);
-          } else {
+          } else if (!_isOffline) {
             final detailData = await _apiService.getMangaDetail(
               progression.mangaId,
             );
@@ -173,6 +194,7 @@ class HistoryController extends ChangeNotifier {
             await _detailService.saveDetail(mangaDetail);
             return MapEntry(progression.mangaId, mangaDetail);
           }
+          return null;
         } catch (_) {
           return null;
         }

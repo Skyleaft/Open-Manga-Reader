@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../../core/di/injection.dart';
+import '../../../core/services/network_status_service.dart';
 import '../../../core/storage/hive_storage.dart';
 import '../../manga_detail/models/manga_detail.dart';
 import '../../manga_detail/services/manga_detail_service.dart';
@@ -18,6 +20,8 @@ class LibraryController extends ChangeNotifier {
   final LibraryService _libraryService;
   final MangaDetailService _detailService;
   final ProgressionService _progressionService;
+  final NetworkStatusService? _networkService;
+  StreamSubscription<bool>? _networkSub;
   bool _disposed = false;
 
   List<LibraryManga> _libraryMangas = [];
@@ -44,10 +48,22 @@ class LibraryController extends ChangeNotifier {
     LibraryService? libraryService,
     MangaDetailService? detailService,
     ProgressionService? progressionService,
+    NetworkStatusService? networkStatusService,
   })  : _libraryService = libraryService ?? getIt<LibraryService>(),
         _detailService = detailService ?? getIt<MangaDetailService>(),
-        _progressionService = progressionService ?? getIt<ProgressionService>() {
+        _progressionService = progressionService ?? getIt<ProgressionService>(),
+        _networkService = networkStatusService ??
+            (getIt.isRegistered<NetworkStatusService>()
+                ? getIt<NetworkStatusService>()
+                : null) {
     _progressionService.addListener(_onProgressionChanged);
+    _networkSub = _networkService?.onStatusChange.listen(_onNetworkStatusChanged);
+  }
+
+  void _onNetworkStatusChanged(bool isOnline) {
+    if (!_disposed && isOnline) {
+      refresh();
+    }
   }
 
   void _onProgressionChanged() {
@@ -200,6 +216,7 @@ class LibraryController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _networkSub?.cancel();
     _progressionService.removeListener(_onProgressionChanged);
     super.dispose();
   }

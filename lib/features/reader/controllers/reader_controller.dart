@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import '../../../core/di/injection.dart';
 import '../../../core/models/chapter_page.dart';
 import '../../../core/network/manga_api_service.dart';
+import '../../../core/services/network_status_service.dart';
 import '../../../core/services/window_service.dart';
 import '../../download/services/download_service.dart';
 import '../../history/models/progression.dart';
@@ -18,6 +19,9 @@ class ReaderController extends ChangeNotifier {
   final MangaApiService? _apiService;
   final ProgressionService? _progressionService;
   final DownloadService? _downloadService;
+  final NetworkStatusService? _networkService;
+  StreamSubscription<bool>? _networkSub;
+  final Map<String, List<ChapterPage>> _prefetchedPagesCache = {};
 
   final ReaderContent _content;
   bool _disposed = false;
@@ -96,6 +100,7 @@ class ReaderController extends ChangeNotifier {
     MangaApiService? apiService,
     ProgressionService? progressionService,
     DownloadService? downloadService,
+    NetworkStatusService? networkStatusService,
   })  : _content = content,
         _apiService = apiService ??
             (getIt.isRegistered<MangaApiService>()
@@ -108,9 +113,15 @@ class ReaderController extends ChangeNotifier {
         _downloadService = downloadService ??
             (getIt.isRegistered<DownloadService>()
                 ? getIt<DownloadService>()
+                : null),
+        _networkService = networkStatusService ??
+            (getIt.isRegistered<NetworkStatusService>()
+                ? getIt<NetworkStatusService>()
                 : null) {
     _init();
   }
+
+  bool get _isOffline => _networkService != null && !_networkService.isOnline;
 
   void _init() {
     _pageUrls = _content.pageUrls;
@@ -135,6 +146,16 @@ class ReaderController extends ChangeNotifier {
     _sessionStartTime = DateTime.now();
     loadInitialReadingTime();
     checkInitialFullscreen();
+    _networkSub = _networkService?.onStatusChange.listen(_onNetworkStatusChanged);
+  }
+
+  void _onNetworkStatusChanged(bool isOnline) {
+    if (_disposed || !isOnline) return;
+    if (_errorMessage != null && _pageUrls.isEmpty && !_isLoading) {
+      retryCurrentChapter();
+    } else {
+      _maybePrefetchNextChapter();
+    }
   }
 
   void _safeNotifyListeners() {
@@ -341,15 +362,20 @@ class ReaderController extends ChangeNotifier {
   }
 
   void _maybePrefetchNextChapter() {
-    if (_isPrefetchingNextChapter || _pageUrls.isEmpty) return;
+    if (_isPrefetchingNextChapter || _pageUrls.isEmpty || _isOffline) return;
     if (_currentPageNotifier.value >= _pageUrls.length - 2) {
       final nextChapter = _content.getNextChapter(_chapterId, _currentChapterNumber);
       if (nextChapter != null && _apiService != null) {
+        if (_prefetchedPagesCache.containsKey(nextChapter.id)) return;
         if (_downloadService?.isChapterDownloaded(_content.mangaId, nextChapter.id) == true) {
           return;
         }
         _isPrefetchingNextChapter = true;
-        _apiService.getChapterPages(_content.mangaId, nextChapter.id).catchError((_) => <ChapterPage>[]).whenComplete(() {
+        _apiService.getChapterPages(_content.mangaId, nextChapter.id).then((pages) {
+          if (pages.isNotEmpty) {
+            _prefetchedPagesCache[nextChapter.id] = pages;
+          }
+        }).catchError((_) {}).whenComplete(() {
           _isPrefetchingNextChapter = false;
         });
       }
@@ -560,6 +586,20 @@ class ReaderController extends ChangeNotifier {
       List<String> targetPageUrls;
       if (downloaded != null && downloaded.isComplete) {
         targetPageUrls = downloaded.pageFilePaths;
+      } else if (_prefetchedPagesCache.containsKey(targetChapter.id)) {
+        final pages = _prefetchedPagesCache[targetChapter.id]!;
+        for (int i = 0; i < pages.length; i++) {
+          if (pages[i].aspectRatio != null) {
+            _pageAspectRatios[i] = pages[i].aspectRatio!;
+          }
+        }
+        targetPageUrls = pages
+            .map((p) => _apiService?.getLocalImageUrl(p.url, null) ?? p.url)
+            .toList();
+      } else if (_isOffline) {
+        throw Exception(
+          'You are offline. Download chapters to read without internet.',
+        );
       } else {
         if (_apiService == null) return;
         _apiService.incrementChapterView(
@@ -634,6 +674,7 @@ class ReaderController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _networkSub?.cancel();
     _chapterCancelToken?.cancel();
     _debounceTimer?.cancel();
     _currentPageNotifier.dispose();

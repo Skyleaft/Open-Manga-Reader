@@ -6,7 +6,9 @@ import '../../../core/di/injection.dart';
 import '../../../core/network/manga_api_service.dart';
 import '../../../core/models/manga_summary.dart';
 import '../../../core/services/haptic_service.dart';
+import '../../../core/services/network_status_service.dart';
 import '../../../core/widgets/alert_banner.dart';
+import '../../../core/widgets/connectivity_banner.dart';
 import '../../../core/widgets/shimmer_box.dart';
 import '../../../core/models/chapter_page.dart';
 import '../../../routes/app_pages.dart';
@@ -95,6 +97,22 @@ class _MangaDetailScreenState extends State<MangaDetailScreen>
 
   Future<void> _navigateToReader(BuildContext context, Chapter chapter) async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final downloadService = getIt<DownloadService>();
+    final downloaded = downloadService.getDownloadedChapter(
+      widget.manga.id,
+      chapter.id,
+    );
+
+    final isOffline = getIt.isRegistered<NetworkStatusService>() &&
+        !getIt<NetworkStatusService>().isOnline;
+    if ((downloaded == null || !downloaded.isComplete) && isOffline) {
+      AlertBanner.show(
+        context,
+        'You are offline. Download this chapter to read without internet.',
+        type: AlertBannerType.warning,
+      );
+      return;
+    }
 
     showDialog(
       context: context,
@@ -133,12 +151,6 @@ class _MangaDetailScreenState extends State<MangaDetailScreen>
     );
 
     try {
-      final downloadService = getIt<DownloadService>();
-      final downloaded = downloadService.getDownloadedChapter(
-        widget.manga.id,
-        chapter.id,
-      );
-
       List<ChapterPage> pages;
       if (downloaded != null && downloaded.isComplete) {
         pages = downloaded.toChapterPages();
@@ -660,55 +672,63 @@ class _MangaDetailScreenState extends State<MangaDetailScreen>
                 ),
               ),
 
-              // Responsive Floating Bottom Pill Dock
+              // Responsive Floating Bottom Pill Dock + Connectivity Banner
               Positioned(
                 bottom: 0,
                 left: 0,
                 right: 0,
-                child: RepaintBoundary(
-                  child: MangaDetailFloatingDock(
-                    chapters: _controller.chapters,
-                    targetChapter: _controller.targetChapter,
-                    isLoadingChapters: _controller.isLoadingChapters,
-                    isInLibrary: _controller.isInLibrary,
-                    isFavorite: _controller.isFavorite,
-                    libraryStatus: _controller.libraryStatus,
-                    progression: _controller.progression,
-                    onReadChapter: (ch) => _navigateToReader(context, ch),
-                    onAddToLibrary: (status) async {
-                      await _controller.addToLibrary(status);
-                      if (context.mounted) {
-                        AlertBanner.show(
-                          context,
-                          'Added to library as ${StatusSelectionSheet.getLabel(status)}',
-                          type: AlertBannerType.success,
-                        );
-                      }
-                    },
-                    onChangeLibraryStatus: (newStatus) async {
-                      await _controller.updateLibraryStatus(newStatus);
-                      if (context.mounted) {
-                        AlertBanner.show(
-                          context,
-                          'Status updated to ${StatusSelectionSheet.getLabel(newStatus)}',
-                          type: AlertBannerType.success,
-                        );
-                      }
-                    },
-                    onRemoveFromLibrary: () async {
-                      await _controller.removeFromLibrary();
-                      if (context.mounted) {
-                        AlertBanner.show(
-                          context,
-                          'Removed from library',
-                          type: AlertBannerType.info,
-                        );
-                      }
-                    },
-                    onToggleFavorite: () async {
-                      await _controller.toggleFavorite();
-                    },
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const ConnectivityBanner(
+                      margin: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                    ),
+                    RepaintBoundary(
+                      child: MangaDetailFloatingDock(
+                        chapters: _controller.chapters,
+                        targetChapter: _controller.targetChapter,
+                        isLoadingChapters: _controller.isLoadingChapters,
+                        isInLibrary: _controller.isInLibrary,
+                        isFavorite: _controller.isFavorite,
+                        libraryStatus: _controller.libraryStatus,
+                        progression: _controller.progression,
+                        onReadChapter: (ch) => _navigateToReader(context, ch),
+                        onAddToLibrary: (status) async {
+                          await _controller.addToLibrary(status);
+                          if (context.mounted) {
+                            AlertBanner.show(
+                              context,
+                              'Added to library as ${StatusSelectionSheet.getLabel(status)}',
+                              type: AlertBannerType.success,
+                            );
+                          }
+                        },
+                        onChangeLibraryStatus: (newStatus) async {
+                          await _controller.updateLibraryStatus(newStatus);
+                          if (context.mounted) {
+                            AlertBanner.show(
+                              context,
+                              'Status updated to ${StatusSelectionSheet.getLabel(newStatus)}',
+                              type: AlertBannerType.success,
+                            );
+                          }
+                        },
+                        onRemoveFromLibrary: () async {
+                          await _controller.removeFromLibrary();
+                          if (context.mounted) {
+                            AlertBanner.show(
+                              context,
+                              'Removed from library',
+                              type: AlertBannerType.info,
+                            );
+                          }
+                        },
+                        onToggleFavorite: () async {
+                          await _controller.toggleFavorite();
+                        },
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

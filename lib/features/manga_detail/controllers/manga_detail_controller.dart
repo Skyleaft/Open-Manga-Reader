@@ -63,6 +63,9 @@ class MangaDetailController extends ChangeNotifier {
   CancelToken? _similarCategoryCancelToken;
   StreamSubscription<ChapterScrapingProgress>? _progressSubscription;
   StreamSubscription<ChaptersUpdatedEvent>? _chaptersUpdatedSubscription;
+  StreamSubscription<bool>? _networkSub;
+  bool _signalRInitialized = false;
+  bool _needsOnlineRefresh = false;
 
   List<Chapter> get chapters => _chapters;
   List<Chapter> get filteredChapters => _filteredChaptersCache;
@@ -132,6 +135,25 @@ class MangaDetailController extends ChangeNotifier {
       _updateDerivedState();
     }
     _progressionService.addListener(_onProgressionServiceChanged);
+    if (getIt.isRegistered<NetworkStatusService>()) {
+      _networkSub = getIt<NetworkStatusService>().onStatusChange.listen((isOnline) {
+        if (_isDisposed || !isOnline) return;
+        if (!_signalRInitialized) {
+          _initSignalR();
+        }
+        if (_chapters.isEmpty || _needsOnlineRefresh) {
+          _needsOnlineRefresh = false;
+          _loadChapters();
+        }
+        if (_recommendationErrorMessage != null) {
+          loadRecommendations(forceReload: true);
+        }
+        if (_similarByCategoryErrorMessage != null) {
+          loadSimilarByCategory(forceReload: true);
+        }
+        refreshProgression();
+      });
+    }
   }
 
   void _onProgressionServiceChanged() {
@@ -164,6 +186,8 @@ class MangaDetailController extends ChangeNotifier {
   }
 
   void _initSignalR() {
+    if (_signalRInitialized) return;
+    _signalRInitialized = true;
     _signalRService.joinMangaGroup(manga.id);
 
     _progressSubscription =
@@ -260,6 +284,7 @@ class MangaDetailController extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     cancelPendingRequests();
+    _networkSub?.cancel();
     _progressionService.removeListener(_onProgressionServiceChanged);
     _progressSubscription?.cancel();
     _chaptersUpdatedSubscription?.cancel();
@@ -382,14 +407,20 @@ class MangaDetailController extends ChangeNotifier {
       notifyListeners();
     }
 
-    // 2. Background sync from API
-    final synced = await _progressionService.getProgression(
-      manga.id,
-      syncFromApi: true,
-    );
-    if (synced != null && synced != _progression) {
-      _progression = synced;
-      notifyListeners();
+    final isOffline = getIt.isRegistered<NetworkStatusService>() &&
+        !getIt<NetworkStatusService>().isOnline;
+
+    // 2. Background sync from API only when online
+    if (!isOffline) {
+      final synced = await _progressionService.getProgression(
+        manga.id,
+        syncFromApi: true,
+      );
+      if (synced != null && synced != _progression) {
+        _progression = synced;
+        _updateDerivedState();
+        notifyListeners();
+      }
     }
   }
 
@@ -408,6 +439,7 @@ class MangaDetailController extends ChangeNotifier {
     final isOffline = getIt.isRegistered<NetworkStatusService>() &&
         !getIt<NetworkStatusService>().isOnline;
     if (isOffline) {
+      _needsOnlineRefresh = true;
       _isLoadingChapters = false;
       notifyListeners();
       return;
@@ -450,6 +482,15 @@ class MangaDetailController extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
+    if (getIt.isRegistered<NetworkStatusService>()) {
+      await getIt<NetworkStatusService>().checkConnectivity();
+      if (!getIt<NetworkStatusService>().isOnline) {
+        _needsOnlineRefresh = true;
+        _isLoadingChapters = false;
+        notifyListeners();
+        return;
+      }
+    }
     _isLoadingChapters = true;
     notifyListeners();
 

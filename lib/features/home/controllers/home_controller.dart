@@ -1,8 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
 import '../../../core/di/injection.dart';
 import '../../../core/models/manga_summary.dart';
 import '../../../core/network/manga_api_service.dart';
 import '../../../core/services/network_status_service.dart';
+import '../../../core/storage/hive_storage.dart';
 import '../../history/models/progression.dart';
 import '../../history/services/progression_service.dart';
 import '../../manga_detail/models/manga_detail.dart';
@@ -13,8 +17,13 @@ class HomeController extends ChangeNotifier {
   final MangaApiService _apiService;
   final ProgressionService _progressionService;
   final MangaDetailService _detailService;
+  final NetworkStatusService? _networkService;
+  final Box<dynamic>? _customFeedBox;
 
   bool _disposed = false;
+  bool _cacheHydrated = false;
+  bool _needsOnlineRefresh = false;
+  StreamSubscription<bool>? _networkSub;
 
   final Map<int, List<MangaSummary>> _trendingByTab = {};
   final Map<int, bool> _trendingLoadingByTab = {};
@@ -61,10 +70,41 @@ class HomeController extends ChangeNotifier {
     MangaApiService? apiService,
     ProgressionService? progressionService,
     MangaDetailService? detailService,
+    NetworkStatusService? networkStatusService,
+    Box<dynamic>? homeFeedBox,
   }) : _apiService = apiService ?? getIt<MangaApiService>(),
        _progressionService = progressionService ?? getIt<ProgressionService>(),
-       _detailService = detailService ?? getIt<MangaDetailService>() {
+       _detailService = detailService ?? getIt<MangaDetailService>(),
+       _networkService = networkStatusService ??
+           (getIt.isRegistered<NetworkStatusService>()
+               ? getIt<NetworkStatusService>()
+               : null),
+       _customFeedBox = homeFeedBox {
     _progressionService.addListener(_onProgressionServiceChanged);
+    _networkSub = _networkService?.onStatusChange.listen(_onNetworkStatusChanged);
+  }
+
+  Box<dynamic>? get _feedBox {
+    if (_customFeedBox != null) return _customFeedBox;
+    try {
+      return HiveStorage.homeFeedBox;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool get _isOffline => _networkService != null && !_networkService.isOnline;
+
+  void _onNetworkStatusChanged(bool isOnline) {
+    if (_disposed) return;
+    if (isOnline &&
+        (_needsOnlineRefresh ||
+            (_trendingByTab[0]?.isEmpty ?? true) ||
+            _latestUpdates.isEmpty ||
+            _topManga.isEmpty)) {
+      _needsOnlineRefresh = false;
+      fetchAllData(syncProgressionFirst: true);
+    }
   }
 
   void _onProgressionServiceChanged() {
@@ -82,21 +122,93 @@ class HomeController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _networkSub?.cancel();
     _progressionService.removeListener(_onProgressionServiceChanged);
     super.dispose();
   }
 
-  Future<void> fetchAllData({bool syncProgressionFirst = true}) async {
-    final isOffline = getIt.isRegistered<NetworkStatusService>() &&
-        !getIt<NetworkStatusService>().isOnline;
+  void _hydrateFromCache() {
+    if (_cacheHydrated) return;
+    _cacheHydrated = true;
 
-    if (isOffline) {
+    final box = _feedBox;
+    if (box == null) return;
+
+    bool changed = false;
+
+    final cachedLatest = _readCachedList(box, 'latestUpdates');
+    if (cachedLatest.isNotEmpty && _latestUpdates.isEmpty) {
+      _latestUpdates = cachedLatest;
+      _isLoadingLatest = false;
+      changed = true;
+    }
+
+    final cachedTop = _readCachedList(box, 'topManga');
+    if (cachedTop.isNotEmpty && _topManga.isEmpty) {
+      _topManga = cachedTop;
+      _isLoadingTop = false;
+      changed = true;
+    }
+
+    final cachedRec = _readCachedList(box, 'recommendedManga');
+    if (cachedRec.isNotEmpty && _recommendedManga.isEmpty) {
+      _recommendedManga = cachedRec;
+      _isLoadingRecommended = false;
+      changed = true;
+    }
+
+    for (int i = 0; i < kTrendingTabs.length; i++) {
+      final cachedTrending = _readCachedList(box, 'trending_$i');
+      if (cachedTrending.isNotEmpty && !_trendingByTab.containsKey(i)) {
+        _trendingByTab[i] = cachedTrending;
+        _trendingLoadingByTab[i] = false;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      _safeNotifyListeners();
+    }
+  }
+
+  List<MangaSummary> _readCachedList(Box<dynamic> box, String key) {
+    try {
+      final raw = box.get(key);
+      if (raw is! String || raw.isEmpty) return [];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return [];
+      return decoded
+          .whereType<Map>()
+          .map((m) => MangaSummary.fromJson(Map<String, dynamic>.from(m)))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> _writeCachedList(String key, List<MangaSummary> items) async {
+    final box = _feedBox;
+    if (box == null || items.isEmpty) return;
+    try {
+      await box.put(key, jsonEncode(items.map((e) => e.toJson()).toList()));
+    } catch (_) {}
+  }
+
+  Future<void> fetchAllData({bool syncProgressionFirst = true}) async {
+    // Hydrate cached feed immediately for instant Facebook-style display
+    _hydrateFromCache();
+
+    if (_isOffline) {
+      _needsOnlineRefresh = true;
       try {
         await fetchHistory(forceSync: false);
       } catch (_) {}
       _isLoadingLatest = false;
       _isLoadingRecommended = false;
       _isLoadingTop = false;
+      for (int i = 0; i < kTrendingTabs.length; i++) {
+        _trendingLoadingByTab[i] = false;
+      }
       _safeNotifyListeners();
       return;
     }
@@ -127,20 +239,40 @@ class HomeController extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
-    _trendingByTab.clear();
-    _trendingLoadingByTab.clear();
-    _isLoadingHistory = true;
-    _isLoadingLatest = true;
-    _isLoadingRecommended = true;
-    _isLoadingTop = true;
+    await _networkService?.checkConnectivity();
+
+    if (_isOffline) {
+      _needsOnlineRefresh = true;
+      await fetchHistory(forceSync: false);
+      _safeNotifyListeners();
+      return;
+    }
+
+    // Stale-while-revalidate: keep existing items visible while refreshing!
+    if (_recentProgressions.isEmpty) _isLoadingHistory = true;
+    if (_latestUpdates.isEmpty) _isLoadingLatest = true;
+    if (_recommendedManga.isEmpty) _isLoadingRecommended = true;
+    if (_topManga.isEmpty) _isLoadingTop = true;
     _safeNotifyListeners();
+
     await fetchAllData(syncProgressionFirst: true);
   }
 
   Future<void> fetchTrendingForTab(int tabIdx) async {
     if (_trendingLoadingByTab[tabIdx] == true) return;
-    _trendingLoadingByTab[tabIdx] = true;
-    _safeNotifyListeners();
+
+    if (_isOffline) {
+      _needsOnlineRefresh = true;
+      _trendingLoadingByTab[tabIdx] = false;
+      _safeNotifyListeners();
+      return;
+    }
+
+    // Only show shimmer if we don't already have cached items for this tab
+    if ((_trendingByTab[tabIdx]?.isEmpty ?? true)) {
+      _trendingLoadingByTab[tabIdx] = true;
+      _safeNotifyListeners();
+    }
 
     try {
       final tab = kTrendingTabs[tabIdx];
@@ -149,8 +281,10 @@ class HomeController extends ChangeNotifier {
         pageSize: 10,
       );
       _trendingByTab[tabIdx] = response.items;
+      unawaited(_writeCachedList('trending_$tabIdx', response.items));
     } catch (e) {
       debugPrint('fetchTrendingForTab error: $e');
+      _needsOnlineRefresh = true;
     } finally {
       _trendingLoadingByTab[tabIdx] = false;
       _safeNotifyListeners();
@@ -158,8 +292,10 @@ class HomeController extends ChangeNotifier {
   }
 
   Future<void> fetchHistory({bool forceSync = false}) async {
-    _isLoadingHistory = true;
-    _safeNotifyListeners();
+    if (_recentProgressions.isEmpty) {
+      _isLoadingHistory = true;
+      _safeNotifyListeners();
+    }
 
     try {
       // Preload local cache first so UI immediately shows cached items while syncing
@@ -173,7 +309,7 @@ class HomeController extends ChangeNotifier {
       }
 
       final progressions = await _progressionService.getAllProgressions(
-        forceSync: forceSync,
+        forceSync: forceSync && !_isOffline,
       );
       progressions.sort((a, b) => b.lastRead.compareTo(a.lastRead));
       final recent = progressions.take(10).toList();
@@ -192,12 +328,13 @@ class HomeController extends ChangeNotifier {
             final cached = await _detailService.getDetail(p.mangaId);
             if (cached != null) {
               return MapEntry(p.mangaId, cached);
-            } else {
+            } else if (!_isOffline) {
               final data = await _apiService.getMangaDetail(p.mangaId);
               final detail = MangaDetail.fromMap(data);
               await _detailService.saveDetail(detail);
               return MapEntry(p.mangaId, detail);
             }
+            return null;
           } catch (_) {
             return null;
           }
@@ -229,7 +366,9 @@ class HomeController extends ChangeNotifier {
         pageSize: 5,
       );
       _latestUpdates = response.items;
+      unawaited(_writeCachedList('latestUpdates', response.items));
     } catch (_) {
+      _needsOnlineRefresh = true;
     } finally {
       _isLoadingLatest = false;
       _safeNotifyListeners();
@@ -244,7 +383,9 @@ class HomeController extends ChangeNotifier {
         pageSize: 15,
       );
       _topManga = response.items;
+      unawaited(_writeCachedList('topManga', response.items));
     } catch (_) {
+      _needsOnlineRefresh = true;
     } finally {
       _isLoadingTop = false;
       _safeNotifyListeners();
@@ -271,7 +412,9 @@ class HomeController extends ChangeNotifier {
         limit: 6,
       );
       _recommendedManga = items;
+      unawaited(_writeCachedList('recommendedManga', items));
     } catch (_) {
+      _needsOnlineRefresh = true;
     } finally {
       _isLoadingRecommended = false;
       _safeNotifyListeners();

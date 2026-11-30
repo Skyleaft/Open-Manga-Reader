@@ -4,12 +4,22 @@ import '../../history/models/progression.dart';
 import '../../../core/di/injection.dart';
 import '../../../core/network/manga_api_service.dart';
 import '../../../core/network/sync_service.dart';
+import '../../../core/services/network_status_service.dart';
 import '../../../core/services/notification_service.dart';
 import 'library_cache_service.dart';
 
 class LibraryService {
 
   String get _currentUserId => getIt<MangaApiService>().userId ?? '';
+
+  bool get _isOffline {
+    try {
+      return getIt.isRegistered<NetworkStatusService>() &&
+          !getIt<NetworkStatusService>().isOnline;
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<void> addToLibrary(LibraryManga manga) async {
     // 1. Update local cache immediately
@@ -74,6 +84,7 @@ class LibraryService {
       // 4. Queue for sync if failed
       getIt<SyncService>().enqueueAction('library_remove', {
         'mangaId': targetId,
+        'localMangaId': mangaId,
       });
     }
   }
@@ -103,7 +114,9 @@ class LibraryService {
 
   Future<LibraryManga?> getLibraryManga(String mangaId) async {
     final localLibrary = await _loadFromLocalCache();
-    _syncLibraryItemFromApi(mangaId);
+    if (!_isOffline) {
+      _syncLibraryItemFromApi(mangaId);
+    }
     try {
       return localLibrary.firstWhere((m) => m.id == mangaId);
     } catch (_) {
@@ -126,8 +139,8 @@ class LibraryService {
     final isStale = _lastSyncTime == null ||
         DateTime.now().difference(_lastSyncTime!) > _cacheTtl;
 
-    // 2. Sync with API only if forced or if cache is stale & empty
-    if (forceSync || (isStale && localLibrary.isEmpty)) {
+    // 2. Sync with API only if online and (forced or cache is stale & empty)
+    if (!_isOffline && (forceSync || (isStale && localLibrary.isEmpty))) {
       _syncLibraryFromApi(apiService, syncService);
     }
 
@@ -262,7 +275,9 @@ class LibraryService {
   Future<bool> isInLibrary(String mangaId) async {
     final localLibrary = await _loadFromLocalCache();
     final inLocal = localLibrary.any((m) => m.id == mangaId);
-    _syncLibraryItemFromApi(mangaId);
+    if (!_isOffline) {
+      _syncLibraryItemFromApi(mangaId);
+    }
     return inLocal;
   }
 

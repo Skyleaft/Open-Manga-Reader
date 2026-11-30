@@ -9,6 +9,7 @@ class HiveStorage {
   static const String libraryBoxName = 'manga_library';
   static const String progressionBoxName = 'manga_progression';
   static const String downloadsBoxName = 'downloaded_chapters';
+  static const String homeFeedBoxName = 'home_feed_cache';
 
   static const String _migratedKey = 'migrated_to_hive_v1';
 
@@ -17,6 +18,7 @@ class HiveStorage {
   static Box<dynamic> get libraryBox => Hive.box(libraryBoxName);
   static Box<dynamic> get progressionBox => Hive.box(progressionBoxName);
   static Box<dynamic> get downloadsBox => Hive.box(downloadsBoxName);
+  static Box<dynamic> get homeFeedBox => Hive.box(homeFeedBoxName);
 
   /// Initializes Hive for Flutter and opens all persistent boxes.
   static Future<void> init() async {
@@ -28,6 +30,7 @@ class HiveStorage {
       Hive.openBox(libraryBoxName),
       Hive.openBox(progressionBoxName),
       Hive.openBox(downloadsBoxName),
+      Hive.openBox(homeFeedBoxName),
     ]);
   }
 

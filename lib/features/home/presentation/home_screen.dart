@@ -9,6 +9,7 @@ import '../../../core/widgets/alert_banner.dart';
 import '../../../routes/app_pages.dart';
 import '../../discover/presentation/discover_screen.dart';
 import '../../manga_detail/models/manga_detail.dart';
+import '../../manga_detail/services/manga_detail_service.dart';
 import '../controllers/home_controller.dart';
 import '../models/trending_tab.dart';
 import 'widgets/home_header.dart';
@@ -109,7 +110,15 @@ class _HomeScreenState extends State<HomeScreen>
       targetDetail = _controller.historyDetailsMap[mangaId];
     }
 
+    if (targetDetail == null) {
+      final cached = await getIt<MangaDetailService>().getDetail(mangaId);
+      if (cached != null) {
+        targetDetail = cached;
+      }
+    }
+
     if (targetDetail != null) {
+      if (!mounted) return;
       await Navigator.pushNamed(
         context,
         AppRoutes.detail,
@@ -126,6 +135,17 @@ class _HomeScreenState extends State<HomeScreen>
       return;
     }
 
+    if (_isOffline) {
+      if (!mounted) return;
+      AlertBanner.show(
+        context,
+        'You are offline and this manga is not cached.',
+        type: AlertBannerType.warning,
+      );
+      return;
+    }
+
+    if (!mounted) return;
     // Fallback: fetch detail before navigating
     showDialog(
       context: context,
@@ -218,35 +238,9 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             ),
             SliverPadding(
-              padding: const EdgeInsets.only(bottom: 120),
+              padding: const EdgeInsets.only(bottom: 150),
               sliver: SliverList.list(
                 children: [
-                  if (_isOffline)
-                    Container(
-                      margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: Colors.amber.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.amber.withValues(alpha: 0.3)),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.cloud_off_rounded, size: 16, color: Colors.amber[700]),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Offline Mode • Showing cached reading history',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: Colors.amber[800],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                   const SizedBox(height: 12),
                   RepaintBoundary(
                     child: ListenableBuilder(
