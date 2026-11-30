@@ -22,8 +22,13 @@ import 'widgets/home_recommended_section.dart';
 
 class HomeScreen extends StatefulWidget {
   final Function({String? sortBy, String? search})? onNavigateToDiscover;
+  final bool isActive;
 
-  const HomeScreen({super.key, this.onNavigateToDiscover});
+  const HomeScreen({
+    super.key,
+    this.onNavigateToDiscover,
+    this.isActive = true,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -55,7 +60,16 @@ class _HomeScreenState extends State<HomeScreen>
       vsync: this,
     );
     _trendingTabController.addListener(_onTrendingTabChanged);
+    _controller.setActive(widget.isActive);
     _controller.fetchAllData(syncProgressionFirst: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActive != widget.isActive) {
+      _controller.setActive(widget.isActive);
+    }
   }
 
   @override

@@ -1,6 +1,7 @@
 import '../../../core/storage/hive_storage.dart';
 import '../models/library_manga.dart';
 import '../../history/models/progression.dart';
+import '../../history/services/progression_service.dart';
 import '../../../core/di/injection.dart';
 import '../../../core/network/manga_api_service.dart';
 import '../../../core/network/sync_service.dart';
@@ -158,13 +159,21 @@ class LibraryService {
     _isSyncing = true;
 
     try {
-      final libraryData = await apiService.getUserLibrary(userId: userId);
-      final progressionData = await apiService.getUserProgression(userId);
+      final libraryFuture = apiService.getUserLibrary(userId: userId);
+      final progressionsFuture = getIt.isRegistered<ProgressionService>()
+          ? getIt<ProgressionService>().getAllProgressions(forceSync: true)
+          : apiService
+              .getUserProgression(userId)
+              .then((list) => list.map((e) => MangaProgression.fromMap(e)).toList());
+
+      final results = await Future.wait([libraryFuture, progressionsFuture]);
+      final libraryData = results[0] as List<Map<String, dynamic>>;
+      final progressions = results[1] as List<MangaProgression>;
       _lastSyncTime = DateTime.now();
 
-      final progressions = progressionData
-          .map((e) => MangaProgression.fromMap(e))
-          .toList();
+      final progressionMap = <String, MangaProgression>{
+        for (final p in progressions) p.mangaId: p,
+      };
 
       final pendingAddIds = syncService.getPendingMangaIdsForType('library_add');
       final pendingRemoveIds =
@@ -184,12 +193,7 @@ class LibraryService {
           continue;
         }
 
-        MangaProgression? progression;
-        try {
-          progression = progressions.firstWhere(
-            (p) => p.mangaId == libraryModel.id,
-          );
-        } catch (_) {}
+        final progression = progressionMap[libraryModel.id];
 
         if (progression != null) {
           finalLibrary.add(libraryModel.copyWith(
@@ -305,13 +309,17 @@ class LibraryService {
     final library = await _loadFromLocalCache();
     final index = library.indexWhere((m) => m.id == mangaId);
     if (index >= 0) {
-      library[index] = library[index].copyWith(
+      final updated = library[index].copyWith(
         currentChapter: currentChapter,
         currentPage: currentPage,
         totalPages: totalPages,
         isCompleted: isCompleted,
       );
-      await _saveAllToLocalCache(library);
+      library[index] = updated;
+      _memoryCache = List<LibraryManga>.from(library);
+      try {
+        await HiveStorage.libraryBox.put(mangaId, updated.toJson());
+      } catch (_) {}
     }
 
     try {
@@ -331,13 +339,17 @@ class LibraryService {
     final library = await _loadFromLocalCache();
     final index = library.indexWhere((m) => m.id == mangaId);
     if (index >= 0) {
-      library[index] = library[index].copyWith(
+      final updated = library[index].copyWith(
         currentChapter: currentChapter,
         currentPage: currentPage,
         totalPages: totalPages,
         isCompleted: isCompleted,
       );
-      await _saveAllToLocalCache(library);
+      library[index] = updated;
+      _memoryCache = List<LibraryManga>.from(library);
+      try {
+        await HiveStorage.libraryBox.put(mangaId, updated.toJson());
+      } catch (_) {}
     }
   }
 
@@ -396,12 +408,17 @@ class LibraryService {
     _memoryCache = List<LibraryManga>.from(library);
     try {
       final box = HiveStorage.libraryBox;
-      await box.clear();
       final map = <String, dynamic>{};
       for (final manga in library) {
         map[manga.id] = manga.toJson();
       }
-      await box.putAll(map);
+      final keysToRemove = box.keys.where((k) => !map.containsKey(k)).toList();
+      if (keysToRemove.isNotEmpty) {
+        await box.deleteAll(keysToRemove);
+      }
+      if (map.isNotEmpty) {
+        await box.putAll(map);
+      }
     } catch (_) {}
   }
 

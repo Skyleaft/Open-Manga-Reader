@@ -55,11 +55,13 @@ class AppNetworkImageState extends State<AppNetworkImage> {
   int _retryCount = 0;
   bool _isRetrying = false;
   bool _aspectRatioReported = false;
+  bool _isResolvingAspectRatio = false;
   bool _disableMemCache = false;
   bool _isAvifFallback = false;
   bool _hadNetworkError = false;
   Key _imageKey = UniqueKey();
   NetworkStatusService? _networkService;
+  Timer? _autoRetryTimer;
 
   String get _effectiveImageUrl => UrlUtils.sanitizeImageUrl(widget.imageUrl);
 
@@ -77,8 +79,11 @@ class AppNetworkImageState extends State<AppNetworkImage> {
     if (!mounted || _networkService == null) return;
     if (_networkService!.isOnline && _hadNetworkError && !_isRetrying) {
       _hadNetworkError = false;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
+      _autoRetryTimer?.cancel();
+      // Stagger auto-retries across visible images to avoid request bursts
+      final jitterMs = (_effectiveImageUrl.hashCode.abs() % 6) * 60;
+      _autoRetryTimer = Timer(Duration(milliseconds: jitterMs), () {
+        if (mounted && (_networkService?.isOnline ?? true)) {
           forceReload();
         }
       });
@@ -87,6 +92,7 @@ class AppNetworkImageState extends State<AppNetworkImage> {
 
   @override
   void dispose() {
+    _autoRetryTimer?.cancel();
     _networkService?.isOnlineNotifier.removeListener(_onNetworkStatusChanged);
     super.dispose();
   }
@@ -95,9 +101,11 @@ class AppNetworkImageState extends State<AppNetworkImage> {
   void didUpdateWidget(covariant AppNetworkImage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.imageUrl != widget.imageUrl) {
+      _autoRetryTimer?.cancel();
       _retryCount = 0;
       _isRetrying = false;
       _aspectRatioReported = false;
+      _isResolvingAspectRatio = false;
       _disableMemCache = false;
       _isAvifFallback = false;
       _hadNetworkError = false;
@@ -151,6 +159,7 @@ class AppNetworkImageState extends State<AppNetworkImage> {
       _isAvifFallback = false; // Always reset AVIF fallback on manual retry
       _hadNetworkError = false;
       _aspectRatioReported = false;
+      _isResolvingAspectRatio = false;
     });
 
     try {
@@ -186,8 +195,6 @@ class AppNetworkImageState extends State<AppNetworkImage> {
           ).evict();
         } catch (_) {}
       }
-      PaintingBinding.instance.imageCache.clear();
-      PaintingBinding.instance.imageCache.clearLiveImages();
     } catch (e) {
       if (kDebugMode) {
         debugPrint('🖼️ [IMAGE RELOAD ERR] $url evict error: $e');
@@ -538,11 +545,13 @@ class AppNetworkImageState extends State<AppNetworkImage> {
       },
       imageBuilder: widget.onAspectRatioResolved != null
           ? (context, imageProvider) {
-              if (!_aspectRatioReported) {
+              if (!_aspectRatioReported && !_isResolvingAspectRatio) {
+                _isResolvingAspectRatio = true;
                 final stream = imageProvider.resolve(const ImageConfiguration());
                 late final ImageStreamListener listener;
                 listener = ImageStreamListener(
                   (info, _) {
+                    _isResolvingAspectRatio = false;
                     final w = info.image.width;
                     final h = info.image.height;
                     if (w > 0 && mounted && !_aspectRatioReported) {
@@ -552,6 +561,7 @@ class AppNetworkImageState extends State<AppNetworkImage> {
                     stream.removeListener(listener);
                   },
                   onError: (exception, stackTrace) {
+                    _isResolvingAspectRatio = false;
                     stream.removeListener(listener);
                     try {
                       CachedNetworkImageProvider(

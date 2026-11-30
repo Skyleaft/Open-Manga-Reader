@@ -218,6 +218,17 @@ void main() {
       await controller.refresh();
       expect(controller.trendingByTab[0]?.length, 1);
 
+      // While inactive, reconnect defers refresh until setActive(true)
+      controller.setActive(false);
+      mockConn.results = [ConnectivityResult.wifi];
+      network.reportNetworkSuccess();
+      await Future.delayed(const Duration(milliseconds: 20));
+      expect(trendingCalls, 1);
+
+      controller.setActive(true);
+      await Future.delayed(const Duration(milliseconds: 30));
+      expect(trendingCalls, 2);
+
       controller.dispose();
       network.dispose();
     });

@@ -23,6 +23,7 @@ class HomeController extends ChangeNotifier {
   bool _disposed = false;
   bool _cacheHydrated = false;
   bool _needsOnlineRefresh = false;
+  bool _isActive = true;
   StreamSubscription<bool>? _networkSub;
 
   final Map<int, List<MangaSummary>> _trendingByTab = {};
@@ -95,6 +96,15 @@ class HomeController extends ChangeNotifier {
 
   bool get _isOffline => _networkService != null && !_networkService.isOnline;
 
+  void setActive(bool active) {
+    if (_isActive == active) return;
+    _isActive = active;
+    if (active && !_isOffline && _needsOnlineRefresh) {
+      _needsOnlineRefresh = false;
+      fetchAllData(syncProgressionFirst: true);
+    }
+  }
+
   void _onNetworkStatusChanged(bool isOnline) {
     if (_disposed) return;
     if (isOnline &&
@@ -102,6 +112,10 @@ class HomeController extends ChangeNotifier {
             (_trendingByTab[0]?.isEmpty ?? true) ||
             _latestUpdates.isEmpty ||
             _topManga.isEmpty)) {
+      if (!_isActive) {
+        _needsOnlineRefresh = true;
+        return;
+      }
       _needsOnlineRefresh = false;
       fetchAllData(syncProgressionFirst: true);
     }
@@ -314,37 +328,45 @@ class HomeController extends ChangeNotifier {
       progressions.sort((a, b) => b.lastRead.compareTo(a.lastRead));
       final recent = progressions.take(10).toList();
 
-      final results = await Future.wait(
-        recent.map((p) async {
-          if (p.manga != null) {
-            return MapEntry(p.mangaId, MangaDetail.fromMangaSummary(p.manga!));
-          }
-
-          if (_historyDetailsMap.containsKey(p.mangaId)) {
-            return MapEntry(p.mangaId, _historyDetailsMap[p.mangaId]!);
-          }
-
-          try {
-            final cached = await _detailService.getDetail(p.mangaId);
-            if (cached != null) {
-              return MapEntry(p.mangaId, cached);
-            } else if (!_isOffline) {
-              final data = await _apiService.getMangaDetail(p.mangaId);
-              final detail = MangaDetail.fromMap(data);
-              await _detailService.saveDetail(detail);
-              return MapEntry(p.mangaId, detail);
-            }
-            return null;
-          } catch (_) {
-            return null;
-          }
-        }),
-      );
-
       final detailsMap = <String, MangaDetail>{};
-      for (final entry in results) {
-        if (entry != null) {
-          detailsMap[entry.key] = entry.value;
+      final missingIds = <String>[];
+
+      for (final p in recent) {
+        if (p.manga != null) {
+          detailsMap[p.mangaId] = MangaDetail.fromMangaSummary(p.manga!);
+        } else if (_historyDetailsMap.containsKey(p.mangaId)) {
+          detailsMap[p.mangaId] = _historyDetailsMap[p.mangaId]!;
+        } else {
+          final cached = await _detailService.getDetail(p.mangaId);
+          if (cached != null) {
+            detailsMap[p.mangaId] = cached;
+          } else if (!_isOffline) {
+            missingIds.add(p.mangaId);
+          }
+        }
+      }
+
+      if (missingIds.isNotEmpty) {
+        const batchSize = 3;
+        for (int i = 0; i < missingIds.length; i += batchSize) {
+          final batch = missingIds.skip(i).take(batchSize);
+          final batchResults = await Future.wait(
+            batch.map((mangaId) async {
+              try {
+                final data = await _apiService.getMangaDetail(mangaId);
+                final detail = MangaDetail.fromMap(data);
+                await _detailService.saveDetail(detail);
+                return MapEntry(mangaId, detail);
+              } catch (_) {
+                return null;
+              }
+            }),
+          );
+          for (final entry in batchResults) {
+            if (entry != null) {
+              detailsMap[entry.key] = entry.value;
+            }
+          }
         }
       }
 

@@ -77,7 +77,7 @@ class _DiscoverCardState extends State<DiscoverCard> {
       widget.imageUrl,
     );
 
-    final screenWidth = MediaQuery.of(context).size.width;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final isTablet = screenWidth >= 600;
     final isDesktop = screenWidth >= 1024;
 

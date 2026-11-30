@@ -81,11 +81,16 @@ class _MainScreenState extends State<MainScreen> {
     final screens = [
       HomeScreen(
         key: const ValueKey('home'),
+        isActive: _currentIndex == 0,
         onNavigateToDiscover: _navigateToDiscover,
       ),
-      const LibraryScreen(key: ValueKey('library')),
+      LibraryScreen(
+        key: const ValueKey('library'),
+        isActive: _currentIndex == 1,
+      ),
       DiscoverScreen(
         key: const ValueKey('discover'),
+        isActive: _currentIndex == 2,
         initialSearch: _discoverSearch,
         sortBy: _discoverSortBy,
       ),

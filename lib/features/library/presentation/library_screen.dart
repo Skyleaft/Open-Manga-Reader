@@ -19,7 +19,9 @@ import 'widgets/library_manga_card.dart';
 import 'widgets/library_manga_grid_card.dart';
 
 class LibraryScreen extends StatefulWidget {
-  const LibraryScreen({super.key});
+  final bool isActive;
+
+  const LibraryScreen({super.key, this.isActive = true});
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
@@ -42,7 +44,16 @@ class _LibraryScreenState extends State<LibraryScreen>
   void initState() {
     super.initState();
     _controller = LibraryController();
+    _controller.setActive(widget.isActive);
     _controller.loadLibrary();
+  }
+
+  @override
+  void didUpdateWidget(covariant LibraryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActive != widget.isActive) {
+      _controller.setActive(widget.isActive);
+    }
   }
 
   @override
@@ -454,7 +465,7 @@ class _LibraryScreenState extends State<LibraryScreen>
     }
 
     if (_controller.isGridView) {
-      final screenWidth = MediaQuery.of(context).size.width;
+      final screenWidth = MediaQuery.sizeOf(context).width;
       final crossAxisCount = screenWidth > 900
           ? 5
           : screenWidth > 600

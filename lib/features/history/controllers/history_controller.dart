@@ -165,50 +165,52 @@ class HistoryController extends ChangeNotifier {
 
   Future<void> _hydrateMangaDetails(List<MangaProgression> list) async {
     final detailsMap = <String, MangaDetail>{};
+    final staleCachedIds = <String>[];
+    final missingIds = <String>[];
 
-    final results = await Future.wait(
-      list.map((progression) async {
-        if (progression.manga != null) {
-          final detail = MangaDetail.fromMangaSummary(progression.manga!);
-          return MapEntry(progression.mangaId, detail);
-        }
-
-        try {
-          final cached = await _detailService.getDetail(progression.mangaId);
-          if (cached != null) {
-            if (!_isOffline) {
-              // Background fetch fresh detail
-              _apiService.getMangaDetail(progression.mangaId).then((data) {
-                final fresh = MangaDetail.fromMap(data);
-                _detailService.saveDetail(fresh);
-                _mangaDetailsMap[progression.mangaId] = fresh;
-                _safeNotifyListeners();
-              }).catchError((_) {});
-            }
-            return MapEntry(progression.mangaId, cached);
-          } else if (!_isOffline) {
-            final detailData = await _apiService.getMangaDetail(
-              progression.mangaId,
-            );
-            final mangaDetail = MangaDetail.fromMap(detailData);
-            await _detailService.saveDetail(mangaDetail);
-            return MapEntry(progression.mangaId, mangaDetail);
-          }
-          return null;
-        } catch (_) {
-          return null;
-        }
-      }),
-    );
-
-    for (final entry in results) {
-      if (entry != null) {
-        detailsMap[entry.key] = entry.value;
+    for (final progression in list) {
+      if (progression.manga != null) {
+        detailsMap[progression.mangaId] =
+            MangaDetail.fromMangaSummary(progression.manga!);
+        continue;
       }
+
+      try {
+        final cached = await _detailService.getDetail(progression.mangaId);
+        if (cached != null) {
+          detailsMap[progression.mangaId] = cached;
+          if (!_isOffline &&
+              await _detailService.isCacheStale(progression.mangaId)) {
+            staleCachedIds.add(progression.mangaId);
+          }
+        } else if (!_isOffline) {
+          missingIds.add(progression.mangaId);
+        }
+      } catch (_) {}
     }
 
     _mangaDetailsMap = detailsMap;
     _safeNotifyListeners();
+
+    final idsToFetch = [...missingIds, ...staleCachedIds];
+    if (idsToFetch.isEmpty || _isOffline || _disposed) return;
+
+    const batchSize = 3;
+    for (int i = 0; i < idsToFetch.length; i += batchSize) {
+      if (_disposed || _isOffline) break;
+      final batch = idsToFetch.skip(i).take(batchSize);
+      await Future.wait(
+        batch.map((mangaId) async {
+          try {
+            final data = await _apiService.getMangaDetail(mangaId);
+            final fresh = MangaDetail.fromMap(data);
+            await _detailService.saveDetail(fresh);
+            _mangaDetailsMap[mangaId] = fresh;
+          } catch (_) {}
+        }),
+      );
+      _safeNotifyListeners();
+    }
   }
 
   Future<void> deleteProgression(String mangaId) async {

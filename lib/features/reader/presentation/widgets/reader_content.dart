@@ -61,6 +61,7 @@ class ReaderContentWidget extends StatefulWidget {
 class _ReaderContentWidgetState extends State<ReaderContentWidget> {
   final Set<String> _precachedUrls = {};
   int _lastPrecachedIndex = -1;
+  bool _precacheScheduled = false;
 
   @override
   void didUpdateWidget(covariant ReaderContentWidget oldWidget) {
@@ -69,7 +70,17 @@ class _ReaderContentWidgetState extends State<ReaderContentWidget> {
         oldWidget.chapterId != widget.chapterId) {
       _precachedUrls.clear();
       _lastPrecachedIndex = -1;
+      _precacheScheduled = false;
     }
+  }
+
+  void _schedulePrecache(int index) {
+    if (_lastPrecachedIndex == index || _precacheScheduled) return;
+    _precacheScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _precacheScheduled = false;
+      if (mounted) _precacheNearbyPages(index);
+    });
   }
 
   void _precacheNearbyPages(int currentIndex) {
@@ -121,7 +132,7 @@ class _ReaderContentWidgetState extends State<ReaderContentWidget> {
 
   @override
   Widget build(BuildContext context) {
-    final screenWidth = MediaQuery.of(context).size.width;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final contentWidth = math.min(screenWidth, 800.0);
 
     return GestureDetector(
@@ -133,44 +144,46 @@ class _ReaderContentWidgetState extends State<ReaderContentWidget> {
                 child: CircularProgressIndicator(color: AppColors.primary),
               )
             : widget.isWebtoonMode
-            ? InteractiveViewer(
-                transformationController: widget.transformationController,
-                minScale: 1.0,
-                maxScale: 5.0,
-                scaleEnabled: false,
-                panEnabled:
-                    widget.transformationController.value.getMaxScaleOnAxis() >
-                    1,
-                boundaryMargin: EdgeInsets.zero,
-                clipBehavior: Clip.none,
-                trackpadScrollCausesScale: false,
-                child: CustomScrollView(
-                  key: PageStorageKey('webtoon_scroll_${widget.chapterId ?? "default"}'),
-                  scrollCacheExtent: const ScrollCacheExtent.pixels(1500),
-                  controller: widget.scrollController,
-                  physics: ReaderScrollPhysics(
-                    isZoomed: widget.transformationController.value
-                            .getMaxScaleOnAxis() >
-                        1,
-                    parent: const BouncingScrollPhysics(
-                      parent: AlwaysScrollableScrollPhysics(),
-                    ),
-                  ),
-                  slivers: [
-                    SliverVariedExtentList(
-                      itemExtentBuilder: (index, dimensions) {
-                        final ratio = widget.pageAspectRatios?[index] ?? widget.defaultAspectRatio;
-                        return contentWidth * ratio;
-                      },
-                      delegate: SliverChildBuilderDelegate(
-                        (context, index) {
-                          final url = widget.pageUrls[index];
-                          final ratio = widget.pageAspectRatios?[index] ?? 1.4;
-                          final imageHeight = contentWidth * ratio;
+            ? ValueListenableBuilder<Matrix4>(
+                valueListenable: widget.transformationController,
+                builder: (context, matrix, _) {
+                  final isZoomed = matrix.getMaxScaleOnAxis() > 1;
+                  return InteractiveViewer(
+                    transformationController: widget.transformationController,
+                    minScale: 1.0,
+                    maxScale: 5.0,
+                    scaleEnabled: false,
+                    panEnabled: isZoomed,
+                    boundaryMargin: EdgeInsets.zero,
+                    clipBehavior: Clip.none,
+                    trackpadScrollCausesScale: false,
+                    child: CustomScrollView(
+                      key: PageStorageKey(
+                        'webtoon_scroll_${widget.chapterId ?? "default"}',
+                      ),
+                      scrollCacheExtent: const ScrollCacheExtent.pixels(1500),
+                      controller: widget.scrollController,
+                      physics: ReaderScrollPhysics(
+                        isZoomed: isZoomed,
+                        parent: const BouncingScrollPhysics(
+                          parent: AlwaysScrollableScrollPhysics(),
+                        ),
+                      ),
+                      slivers: [
+                        SliverVariedExtentList(
+                          itemExtentBuilder: (index, dimensions) {
+                            final ratio = widget.pageAspectRatios?[index] ??
+                                widget.defaultAspectRatio;
+                            return contentWidth * ratio;
+                          },
+                          delegate: SliverChildBuilderDelegate(
+                            (context, index) {
+                              final url = widget.pageUrls[index];
+                              final ratio =
+                                  widget.pageAspectRatios?[index] ?? 1.4;
+                              final imageHeight = contentWidth * ratio;
 
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted) _precacheNearbyPages(index);
-                          });
+                              _schedulePrecache(index);
 
                           return RepaintBoundary(
                             child: Align(
@@ -357,6 +370,8 @@ class _ReaderContentWidgetState extends State<ReaderContentWidget> {
                     ),
                   ],
                 ),
+              );
+                },
               )
             : PageView.builder(
                 key: PageStorageKey('paged_view_${widget.chapterId ?? "default"}'),

@@ -95,6 +95,22 @@ void main() {
       expect(api.queryCalls, greaterThanOrEqualTo(2));
       expect(controller.errorMessage, isNull);
 
+      // 4. While inactive, reconnect defers retry until setActive(true)
+      controller.setActive(false);
+      mockConn.results = [ConnectivityResult.none];
+      network.reportNetworkError();
+      await controller.fetchData(refresh: true);
+      final callsBeforeReconnect = api.queryCalls;
+
+      mockConn.results = [ConnectivityResult.wifi];
+      network.reportNetworkSuccess();
+      await Future.delayed(const Duration(milliseconds: 20));
+      expect(api.queryCalls, callsBeforeReconnect);
+
+      controller.setActive(true);
+      await Future.delayed(const Duration(milliseconds: 20));
+      expect(api.queryCalls, greaterThan(callsBeforeReconnect));
+
       controller.dispose();
       network.dispose();
     });

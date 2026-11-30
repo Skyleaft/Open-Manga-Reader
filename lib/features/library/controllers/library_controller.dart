@@ -23,9 +23,22 @@ class LibraryController extends ChangeNotifier {
   final NetworkStatusService? _networkService;
   StreamSubscription<bool>? _networkSub;
   bool _disposed = false;
+  bool _isActive = true;
+  bool _needsOnlineSync = false;
 
   List<LibraryManga> _libraryMangas = [];
   Map<String, MangaDetail> _cachedDetails = {};
+  Set<String> _downloadedMangaIds = {};
+  List<LibraryManga> _filteredMangasCache = const [];
+  Map<String, int> _statusCountsCache = const {
+    'All': 0,
+    'Reading': 0,
+    'Completed': 0,
+    'OnHold': 0,
+    'Dropped': 0,
+    'PlanToRead': 0,
+  };
+
   bool _isLoading = true;
   String _selectedStatus = 'All';
   String _searchQuery = '';
@@ -44,6 +57,9 @@ class LibraryController extends ChangeNotifier {
   bool get isGridView => _isGridView;
   LibrarySortOption get sortOption => _sortOption;
 
+  Map<String, int> get statusCounts => _statusCountsCache;
+  List<LibraryManga> get filteredMangas => _filteredMangasCache;
+
   LibraryController({
     LibraryService? libraryService,
     MangaDetailService? detailService,
@@ -60,10 +76,24 @@ class LibraryController extends ChangeNotifier {
     _networkSub = _networkService?.onStatusChange.listen(_onNetworkStatusChanged);
   }
 
-  void _onNetworkStatusChanged(bool isOnline) {
-    if (!_disposed && isOnline) {
+  void setActive(bool active) {
+    if (_isActive == active) return;
+    _isActive = active;
+    final isOnline = _networkService == null || _networkService.isOnline;
+    if (active && isOnline && _needsOnlineSync) {
+      _needsOnlineSync = false;
       refresh();
     }
+  }
+
+  void _onNetworkStatusChanged(bool isOnline) {
+    if (_disposed || !isOnline) return;
+    if (!_isActive) {
+      _needsOnlineSync = true;
+      return;
+    }
+    _needsOnlineSync = false;
+    refresh();
   }
 
   void _onProgressionChanged() {
@@ -72,54 +102,68 @@ class LibraryController extends ChangeNotifier {
     }
   }
 
-  Map<String, int> get statusCounts {
-    final counts = <String, int>{
-      'All': _libraryMangas.length,
-      'Reading': 0,
-      'Completed': 0,
-      'OnHold': 0,
-      'Dropped': 0,
-      'PlanToRead': 0,
-    };
-
-    for (final m in _libraryMangas) {
-      final key = m.status;
-      if (counts.containsKey(key)) {
-        counts[key] = (counts[key] ?? 0) + 1;
-      }
-    }
-    return counts;
-  }
-
-  bool _isMangaDownloaded(String mangaId) {
+  Set<String> _computeDownloadedMangaIds() {
+    final ids = <String>{};
     try {
       final box = HiveStorage.downloadsBox;
-      return box.keys.any((k) => k.toString().startsWith('${mangaId}_'));
-    } catch (_) {
-      return false;
-    }
+      for (final key in box.keys) {
+        final str = key.toString();
+        final sepIdx = str.indexOf('_');
+        if (sepIdx > 0) {
+          ids.add(str.substring(0, sepIdx));
+        }
+      }
+    } catch (_) {}
+    return ids;
   }
 
-  List<LibraryManga> get filteredMangas {
-    final list = _libraryMangas.where((m) {
-      final matchesStatus = _selectedStatus == 'All' ||
-          m.status.toLowerCase() == _selectedStatus.toLowerCase();
-      final matchesSearch = _searchQuery.isEmpty ||
-          m.title.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          m.author.toLowerCase().contains(_searchQuery.toLowerCase());
-      final matchesFav = !_showFavoritesOnly || m.isFavorite;
-      final matchesDownloaded = !_showDownloadedOnly || _isMangaDownloaded(m.id);
+  void _recomputeDerivedState({bool recomputeCounts = false}) {
+    if (recomputeCounts) {
+      final counts = <String, int>{
+        'All': _libraryMangas.length,
+        'Reading': 0,
+        'Completed': 0,
+        'OnHold': 0,
+        'Dropped': 0,
+        'PlanToRead': 0,
+      };
+      for (final m in _libraryMangas) {
+        final key = m.status;
+        if (counts.containsKey(key)) {
+          counts[key] = (counts[key] ?? 0) + 1;
+        }
+      }
+      _statusCountsCache = counts;
+    }
 
-      return matchesStatus && matchesSearch && matchesFav && matchesDownloaded;
+    final selectedLower = _selectedStatus.toLowerCase();
+    final queryLower = _searchQuery.toLowerCase();
+    final hasQuery = queryLower.isNotEmpty;
+
+    final list = _libraryMangas.where((m) {
+      final matchesStatus =
+          _selectedStatus == 'All' || m.status.toLowerCase() == selectedLower;
+      if (!matchesStatus) return false;
+      if (_showFavoritesOnly && !m.isFavorite) return false;
+      if (_showDownloadedOnly && !_downloadedMangaIds.contains(m.id)) {
+        return false;
+      }
+      if (hasQuery &&
+          !m.title.toLowerCase().contains(queryLower) &&
+          !m.author.toLowerCase().contains(queryLower)) {
+        return false;
+      }
+      return true;
     }).toList();
 
-    // Apply Sorting
     switch (_sortOption) {
       case LibrarySortOption.lastUpdated:
         list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
         break;
       case LibrarySortOption.alphabetical:
-        list.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+        list.sort(
+          (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+        );
         break;
       case LibrarySortOption.progress:
         list.sort((a, b) => b.currentChapter.compareTo(a.currentChapter));
@@ -129,37 +173,55 @@ class LibraryController extends ChangeNotifier {
         break;
     }
 
-    return list;
+    _filteredMangasCache = list;
+  }
+
+  void _safeNotifyListeners() {
+    if (!_disposed) {
+      notifyListeners();
+    }
   }
 
   void setSelectedStatus(String status) {
+    if (_selectedStatus == status) return;
     _selectedStatus = status;
-    notifyListeners();
+    _recomputeDerivedState();
+    _safeNotifyListeners();
   }
 
   void setSearchQuery(String query) {
-    _searchQuery = query.trim();
-    notifyListeners();
+    final trimmed = query.trim();
+    if (_searchQuery == trimmed) return;
+    _searchQuery = trimmed;
+    _recomputeDerivedState();
+    _safeNotifyListeners();
   }
 
   void toggleFavoritesOnly() {
     _showFavoritesOnly = !_showFavoritesOnly;
-    notifyListeners();
+    _recomputeDerivedState();
+    _safeNotifyListeners();
   }
 
   void toggleDownloadedOnly() {
     _showDownloadedOnly = !_showDownloadedOnly;
-    notifyListeners();
+    if (_showDownloadedOnly) {
+      _downloadedMangaIds = _computeDownloadedMangaIds();
+    }
+    _recomputeDerivedState();
+    _safeNotifyListeners();
   }
 
   void toggleViewMode() {
     _isGridView = !_isGridView;
-    notifyListeners();
+    _safeNotifyListeners();
   }
 
   void setSortOption(LibrarySortOption sort) {
+    if (_sortOption == sort) return;
     _sortOption = sort;
-    notifyListeners();
+    _recomputeDerivedState();
+    _safeNotifyListeners();
   }
 
   Future<void> updateMangaStatus(String mangaId, String newStatus) async {
@@ -167,7 +229,8 @@ class LibraryController extends ChangeNotifier {
     final index = _libraryMangas.indexWhere((m) => m.id == mangaId);
     if (index >= 0) {
       _libraryMangas[index] = _libraryMangas[index].copyWith(status: newStatus);
-      notifyListeners();
+      _recomputeDerivedState(recomputeCounts: true);
+      _safeNotifyListeners();
     }
   }
 
@@ -178,7 +241,8 @@ class LibraryController extends ChangeNotifier {
       _libraryMangas[index] = _libraryMangas[index].copyWith(
         isFavorite: !_libraryMangas[index].isFavorite,
       );
-      notifyListeners();
+      _recomputeDerivedState();
+      _safeNotifyListeners();
     }
   }
 
@@ -186,25 +250,35 @@ class LibraryController extends ChangeNotifier {
     await _libraryService.removeFromLibrary(mangaId);
     _libraryMangas.removeWhere((m) => m.id == mangaId);
     _cachedDetails.remove(mangaId);
-    notifyListeners();
+    _recomputeDerivedState(recomputeCounts: true);
+    _safeNotifyListeners();
   }
 
   Future<void> loadLibrary({bool forceSync = false}) async {
     try {
-      final list = await _libraryService.getAllLibraryMangas(forceSync: forceSync);
-      final Map<String, MangaDetail> details = {};
-      for (final manga in list) {
-        final detail = await _detailService.getDetail(manga.id);
-        if (detail != null) {
-          details[manga.id] = detail;
+      final list =
+          await _libraryService.getAllLibraryMangas(forceSync: forceSync);
+      final downloadedIds = _computeDownloadedMangaIds();
+      final detailEntries = await Future.wait(
+        list.map((manga) async {
+          final detail = await _detailService.getDetail(manga.id);
+          return detail != null ? MapEntry(manga.id, detail) : null;
+        }),
+      );
+      final details = <String, MangaDetail>{};
+      for (final entry in detailEntries) {
+        if (entry != null) {
+          details[entry.key] = entry.value;
         }
       }
       _libraryMangas = list;
       _cachedDetails = details;
+      _downloadedMangaIds = downloadedIds;
+      _recomputeDerivedState(recomputeCounts: true);
     } catch (_) {
     } finally {
       _isLoading = false;
-      notifyListeners();
+      _safeNotifyListeners();
     }
   }
 

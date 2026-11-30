@@ -194,26 +194,32 @@ class _MoreScreenState extends State<MoreScreen>
       }
 
       if (missingMangaIds.isNotEmpty) {
-        await Future.wait(
-          missingMangaIds.map((mangaId) async {
-            try {
-              final detailJson = await _apiService.getMangaDetail(mangaId);
-              detailsMap[mangaId] = {
-                'title': detailJson['title'] ?? 'Unknown Title',
-                'author': detailJson['author'] ?? 'Unknown Author',
-                'imageUrl': detailJson['imageUrl'] ?? '',
-                'localImageUrl': detailJson['localImageUrl'],
-              };
-            } catch (_) {
-              detailsMap[mangaId] = {
-                'title': 'Manga ID: $mangaId',
-                'author': 'Unknown Author',
-                'imageUrl': '',
-                'localImageUrl': null,
-              };
-            }
-          }),
-        );
+        final missingList = missingMangaIds.toList();
+        const batchSize = 3;
+        for (int i = 0; i < missingList.length; i += batchSize) {
+          if (!mounted) break;
+          final batch = missingList.skip(i).take(batchSize);
+          await Future.wait(
+            batch.map((mangaId) async {
+              try {
+                final detailJson = await _apiService.getMangaDetail(mangaId);
+                detailsMap[mangaId] = {
+                  'title': detailJson['title'] ?? 'Unknown Title',
+                  'author': detailJson['author'] ?? 'Unknown Author',
+                  'imageUrl': detailJson['imageUrl'] ?? '',
+                  'localImageUrl': detailJson['localImageUrl'],
+                };
+              } catch (_) {
+                detailsMap[mangaId] = {
+                  'title': 'Manga ID: $mangaId',
+                  'author': 'Unknown Author',
+                  'imageUrl': '',
+                  'localImageUrl': null,
+                };
+              }
+            }),
+          );
+        }
       }
 
       if (mounted) {
