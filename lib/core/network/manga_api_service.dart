@@ -105,12 +105,15 @@ class MangaApiService {
           return handler.next(response);
         },
         onError: (DioException e, handler) async {
-          if (e.type == DioExceptionType.connectionError ||
-              e.type == DioExceptionType.connectionTimeout ||
-              e.type == DioExceptionType.sendTimeout ||
-              e.type == DioExceptionType.receiveTimeout) {
-            if (getIt.isRegistered<NetworkStatusService>()) {
-              getIt<NetworkStatusService>().reportNetworkError();
+          if (!CancelToken.isCancel(e) &&
+              getIt.isRegistered<NetworkStatusService>()) {
+            final networkService = getIt<NetworkStatusService>();
+            if (e.type == DioExceptionType.connectionError ||
+                e.type == DioExceptionType.connectionTimeout) {
+              networkService.reportNetworkError();
+            } else if (e.type == DioExceptionType.sendTimeout ||
+                e.type == DioExceptionType.receiveTimeout) {
+              networkService.verifyConnectivityOnError();
             }
           }
           if (kDebugMode) {

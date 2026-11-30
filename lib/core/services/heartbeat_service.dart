@@ -3,6 +3,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/widgets.dart';
 import '../di/injection.dart';
 import '../network/manga_api_service.dart';
+import 'network_status_service.dart';
 
 class HeartbeatService with WidgetsBindingObserver {
   Timer? _heartbeatTimer;
@@ -56,6 +57,10 @@ class HeartbeatService with WidgetsBindingObserver {
   }
 
   Future<void> sendHeartbeat() async {
+    if (getIt.isRegistered<NetworkStatusService>() &&
+        !getIt<NetworkStatusService>().isOnline) {
+      return;
+    }
     final user = FirebaseAuth.instance.currentUser;
     if (user != null) {
       try {

@@ -5,6 +5,7 @@ import '../../../core/config/app_config.dart';
 import '../../../core/di/injection.dart';
 import '../../../core/network/manga_api_service.dart';
 import '../../../core/network/sync_service.dart';
+import '../../../core/services/network_status_service.dart';
 import '../models/chapter_scraping_progress.dart';
 
 class MangaSignalRService {
@@ -12,6 +13,27 @@ class MangaSignalRService {
   String? _currentBaseUrl;
   final Set<String> _joinedMangaGroups = {};
   final Set<String> _joinedUserGroups = {};
+  StreamSubscription<bool>? _networkSub;
+  bool _disposed = false;
+
+  MangaSignalRService() {
+    _initNetworkListener();
+  }
+
+  void _initNetworkListener() {
+    try {
+      if (getIt.isRegistered<NetworkStatusService>()) {
+        _networkSub = getIt<NetworkStatusService>().onStatusChange.listen((isOnline) {
+          if (_disposed) return;
+          if (isOnline &&
+              (_joinedMangaGroups.isNotEmpty || _joinedUserGroups.isNotEmpty) &&
+              !isConnected) {
+            _ensureConnection();
+          }
+        });
+      }
+    } catch (_) {}
+  }
 
   final _scrapingProgressController =
       StreamController<ChapterScrapingProgress>.broadcast();
@@ -47,6 +69,14 @@ class MangaSignalRService {
   }
 
   Future<void> _ensureConnection() async {
+    if (_disposed) return;
+    try {
+      if (getIt.isRegistered<NetworkStatusService>() &&
+          !getIt<NetworkStatusService>().isOnline) {
+        return;
+      }
+    } catch (_) {}
+
     final baseUrl = AppConfig.baseUrl;
 
     if (_hubConnection != null && _currentBaseUrl == baseUrl) {
@@ -271,6 +301,8 @@ class MangaSignalRService {
   }
 
   void dispose() {
+    _disposed = true;
+    _networkSub?.cancel();
     _joinedMangaGroups.clear();
     _joinedUserGroups.clear();
     _scrapingProgressController.close();

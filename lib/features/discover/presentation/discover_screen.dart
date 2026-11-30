@@ -307,6 +307,9 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   }
 
   Widget _buildEmptyState(bool isDark) {
+    final hasError = _controller.errorMessage != null;
+    final isOffline = _controller.isOffline;
+
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32.0),
@@ -314,13 +317,21 @@ class _DiscoverScreenState extends State<DiscoverScreen>
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              Icons.search_off_rounded,
+              hasError
+                  ? (isOffline
+                      ? Icons.wifi_off_rounded
+                      : Icons.cloud_off_rounded)
+                  : Icons.search_off_rounded,
               size: 64,
-              color: isDark ? Colors.grey[600] : Colors.grey[400],
+              color: hasError
+                  ? (isOffline ? Colors.amber[600] : Colors.redAccent)
+                  : (isDark ? Colors.grey[600] : Colors.grey[400]),
             ),
             const SizedBox(height: 16),
             Text(
-              'No manga found',
+              hasError
+                  ? (isOffline ? 'You\'re Offline' : 'Connection Error')
+                  : 'No manga found',
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -329,16 +340,32 @@ class _DiscoverScreenState extends State<DiscoverScreen>
             ),
             const SizedBox(height: 8),
             Text(
-              _controller.hasActiveFilters
-                  ? 'Try changing your search terms or filters.'
-                  : 'No manga available at the moment.',
+              hasError
+                  ? _controller.errorMessage!
+                  : (_controller.hasActiveFilters
+                      ? 'Try changing your search terms or filters.'
+                      : 'No manga available at the moment.'),
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 13,
                 color: isDark ? Colors.grey[400] : Colors.grey[600],
               ),
             ),
-            if (_controller.hasActiveFilters) ...[
+            if (hasError) ...[
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                onPressed: () => _controller.fetchData(refresh: true),
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('Retry'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ] else if (_controller.hasActiveFilters) ...[
               const SizedBox(height: 16),
               ElevatedButton.icon(
                 onPressed: _controller.clearAllFilters,
@@ -465,7 +492,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                   if (_controller.isMoreLoading)
                     SliverToBoxAdapter(
                       child: Padding(
-                        padding: const EdgeInsets.only(top: 8, bottom: 90),
+                        padding: const EdgeInsets.only(top: 8, bottom: 130),
                         child: Center(
                           child: SizedBox(
                             width: 26,
@@ -478,9 +505,26 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                         ),
                       ),
                     )
+                  else if (_controller.errorMessage != null)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 8, bottom: 130),
+                        child: Center(
+                          child: TextButton.icon(
+                            onPressed: () => _controller.fetchData(),
+                            icon: const Icon(Icons.refresh_rounded, size: 18),
+                            label: Text(
+                              _controller.isOffline
+                                  ? 'Offline • Tap to retry loading more'
+                                  : 'Failed to load more • Tap to retry',
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
                   else
                     const SliverToBoxAdapter(
-                      child: SizedBox(height: 90),
+                      child: SizedBox(height: 130),
                     ),
                 ],
               ],

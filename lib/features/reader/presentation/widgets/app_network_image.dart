@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:cached_network_image_ce/cached_network_image.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart' as fcm;
 import 'package:flutter_avif/flutter_avif.dart';
+import '../../../../core/di/injection.dart';
+import '../../../../core/services/network_status_service.dart';
 import '../../../../core/utils/url_utils.dart';
 
 class AppNetworkImage extends StatefulWidget {
@@ -23,6 +25,7 @@ class AppNetworkImage extends StatefulWidget {
   final int? memCacheHeight;
   final ValueChanged<double>? onAspectRatioResolved;
   final String? debugLabel;
+  final NetworkStatusService? networkStatusService;
 
   const AppNetworkImage({
     super.key,
@@ -41,6 +44,7 @@ class AppNetworkImage extends StatefulWidget {
     this.memCacheHeight,
     this.onAspectRatioResolved,
     this.debugLabel,
+    this.networkStatusService,
   });
 
   @override
@@ -53,9 +57,39 @@ class AppNetworkImageState extends State<AppNetworkImage> {
   bool _aspectRatioReported = false;
   bool _disableMemCache = false;
   bool _isAvifFallback = false;
+  bool _hadNetworkError = false;
   Key _imageKey = UniqueKey();
+  NetworkStatusService? _networkService;
 
   String get _effectiveImageUrl => UrlUtils.sanitizeImageUrl(widget.imageUrl);
+
+  @override
+  void initState() {
+    super.initState();
+    _networkService = widget.networkStatusService ??
+        (getIt.isRegistered<NetworkStatusService>()
+            ? getIt<NetworkStatusService>()
+            : null);
+    _networkService?.isOnlineNotifier.addListener(_onNetworkStatusChanged);
+  }
+
+  void _onNetworkStatusChanged() {
+    if (!mounted || _networkService == null) return;
+    if (_networkService!.isOnline && _hadNetworkError && !_isRetrying) {
+      _hadNetworkError = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          forceReload();
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _networkService?.isOnlineNotifier.removeListener(_onNetworkStatusChanged);
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(covariant AppNetworkImage oldWidget) {
@@ -66,6 +100,7 @@ class AppNetworkImageState extends State<AppNetworkImage> {
       _aspectRatioReported = false;
       _disableMemCache = false;
       _isAvifFallback = false;
+      _hadNetworkError = false;
       _imageKey = UniqueKey();
     }
   }
@@ -114,6 +149,7 @@ class AppNetworkImageState extends State<AppNetworkImage> {
       _retryCount++;
       _disableMemCache = true; // Always disable memCache on manual retry
       _isAvifFallback = false; // Always reset AVIF fallback on manual retry
+      _hadNetworkError = false;
       _aspectRatioReported = false;
     });
 
@@ -478,6 +514,9 @@ class AppNetworkImageState extends State<AppNetworkImage> {
           debugPrint('🖼️ [IMAGE ERR] $url -> Error: $error');
         }
         final isNetworkErr = _isNetworkError(error);
+        if (isNetworkErr) {
+          _hadNetworkError = true;
+        }
         if (!isNetworkErr && !_isAvifFallback && _isAvifCandidate(url, error)) {
           if (mounted) {
             setState(() {

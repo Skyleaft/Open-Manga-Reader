@@ -68,12 +68,17 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   Future<void> _handleRefresh() async {
+    if (getIt.isRegistered<NetworkStatusService>()) {
+      await getIt<NetworkStatusService>().checkConnectivity();
+    }
     if (_isOffline) {
-      AlertBanner.show(
-        context,
-        'Cannot refresh while offline. Showing cached library.',
-        type: AlertBannerType.info,
-      );
+      if (mounted) {
+        AlertBanner.show(
+          context,
+          'Cannot refresh while offline. Showing cached library.',
+          type: AlertBannerType.info,
+        );
+      }
       await _controller.loadLibrary();
       return;
     }
@@ -207,6 +212,16 @@ class _LibraryScreenState extends State<LibraryScreen>
       List<ChapterPage> pages;
       if (downloaded != null && downloaded.isComplete) {
         pages = downloaded.toChapterPages();
+      } else if (_isOffline) {
+        if (mounted) {
+          Navigator.pop(context);
+          AlertBanner.show(
+            context,
+            'You are offline. Download this chapter to read without internet.',
+            type: AlertBannerType.warning,
+          );
+        }
+        return;
       } else {
         final fetched = await _apiService.getChapterPages(manga.id, chapterToRead.id);
         pages = fetched
@@ -339,38 +354,6 @@ class _LibraryScreenState extends State<LibraryScreen>
     );
   }
 
-  Widget _buildOfflineBanner(bool isDark) {
-    return SliverToBoxAdapter(
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: Colors.amber.withValues(alpha: isDark ? 0.15 : 0.12),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: Colors.amber.withValues(alpha: 0.4),
-          ),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.cloud_off_rounded, color: Colors.amber, size: 20),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Offline Mode — Showing cached library',
-                style: TextStyle(
-                  color: isDark ? Colors.amber[200] : Colors.amber[900],
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -421,7 +404,6 @@ class _LibraryScreenState extends State<LibraryScreen>
                     ),
                   ),
                 ),
-                if (_isOffline) _buildOfflineBanner(isDark),
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 150),
                   sliver: SliverClipRRect(

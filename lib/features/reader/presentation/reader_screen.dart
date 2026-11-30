@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/alert_banner.dart';
+import '../../../core/widgets/connectivity_banner.dart';
 import '../../manga_detail/models/manga_detail.dart';
 import '../controllers/reader_controller.dart';
 import '../models/reader_content.dart';
@@ -1171,6 +1172,18 @@ class _ReaderScreenState extends State<ReaderScreen>
                     onToggleFullscreen: _controller.toggleFullscreen,
                     onShowShortcuts: () => ReaderShortcutsDialog.show(context),
                   ),
+                ),
+              ),
+
+              // Seamless Connectivity Status Pill
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 300),
+                top: (_controller.showUI ? 72 : 12) +
+                    MediaQuery.of(context).padding.top,
+                left: 0,
+                right: 0,
+                child: const ConnectivityBanner(
+                  margin: EdgeInsets.symmetric(horizontal: 20),
                 ),
               ),
 

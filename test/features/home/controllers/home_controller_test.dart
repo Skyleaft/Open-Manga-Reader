@@ -1,13 +1,29 @@
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:my_manga_reader/core/models/manga_summary.dart';
 import 'package:my_manga_reader/core/models/paged_response.dart';
 import 'package:my_manga_reader/core/network/manga_api_service.dart';
+import 'package:my_manga_reader/core/services/network_status_service.dart';
 import 'package:my_manga_reader/features/history/models/progression.dart';
 import 'package:my_manga_reader/features/history/services/progression_service.dart';
 import 'package:my_manga_reader/features/home/controllers/home_controller.dart';
 import 'package:my_manga_reader/features/manga_detail/models/manga_detail.dart';
 import 'package:my_manga_reader/features/manga_detail/services/manga_detail_service.dart';
+
+class MockConnectivity implements Connectivity {
+  List<ConnectivityResult> results = [ConnectivityResult.wifi];
+
+  @override
+  Stream<List<ConnectivityResult>> get onConnectivityChanged =>
+      const Stream.empty();
+
+  @override
+  Future<List<ConnectivityResult>> checkConnectivity() async => results;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class FakeProgressionService extends ProgressionService {
   bool forceSyncCalled = false;
@@ -147,5 +163,87 @@ void main() {
 
       controller.dispose();
     });
+
+    test('refresh while offline preserves loaded sections and auto-refreshes when back online', () async {
+      final mockConn = MockConnectivity();
+      final network = NetworkStatusService(
+        connectivity: mockConn,
+        reachabilityProbe: () async => true,
+      );
+      int trendingCalls = 0;
+
+      final api = _CountingFakeMangaApiService(onTrending: () {
+        trendingCalls++;
+        return [
+          MangaSummary(
+            id: 't1',
+            malId: 1,
+            title: 'Trending 1',
+            author: 'Author',
+            type: 'Manga',
+            popularity: 1,
+            members: 1,
+            createdAt: DateTime(2025),
+            updatedAt: DateTime(2025),
+            totalView: 100,
+          ),
+        ];
+      });
+
+      final controller = HomeController(
+        apiService: api,
+        progressionService: fakeProgressionService,
+        detailService: fakeDetailService,
+        networkStatusService: network,
+      );
+
+      // Start offline: nothing loaded from network
+      mockConn.results = [ConnectivityResult.none];
+      network.reportNetworkError();
+      await controller.fetchAllData(syncProgressionFirst: true);
+      expect(controller.trendingByTab[0], isNull);
+      expect(trendingCalls, 0);
+
+      // Go online: auto-refreshes Home sections
+      mockConn.results = [ConnectivityResult.wifi];
+      network.reportNetworkSuccess();
+      await Future.delayed(const Duration(milliseconds: 30));
+
+      expect(trendingCalls, 1);
+      expect(controller.trendingByTab[0]?.length, 1);
+
+      // Go offline again and pull-to-refresh: keeps existing trending data
+      mockConn.results = [ConnectivityResult.none];
+      network.reportNetworkError();
+      await controller.refresh();
+      expect(controller.trendingByTab[0]?.length, 1);
+
+      controller.dispose();
+      network.dispose();
+    });
   });
+}
+
+class _CountingFakeMangaApiService extends FakeMangaApiService {
+  final List<MangaSummary> Function() onTrending;
+  _CountingFakeMangaApiService({required this.onTrending});
+
+  @override
+  Future<PagedResponse<MangaSummary>> getTrending({
+    String? search,
+    List<String>? genres,
+    String? status,
+    String? type,
+    int page = 1,
+    int pageSize = 10,
+  }) async {
+    final items = onTrending();
+    return PagedResponse(
+      items: items,
+      totalPages: 1,
+      totalCount: items.length,
+      page: 1,
+      pageSize: pageSize,
+    );
+  }
 }
