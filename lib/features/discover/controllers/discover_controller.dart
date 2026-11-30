@@ -30,6 +30,8 @@ class DiscoverController extends ChangeNotifier {
   StreamSubscription<bool>? _networkSub;
   int _requestCounter = 0;
   bool _disposed = false;
+  bool _isActive = true;
+  bool _needsOnlineRetry = false;
 
   List<MangaSummary> get items => _items;
   bool get isLoading => _isLoading;
@@ -64,9 +66,23 @@ class DiscoverController extends ChangeNotifier {
     _networkSub = _networkService?.onStatusChange.listen(_onNetworkStatusChanged);
   }
 
+  void setActive(bool active) {
+    if (_isActive == active) return;
+    _isActive = active;
+    if (active && !isOffline && (_needsOnlineRetry || _errorMessage != null)) {
+      _needsOnlineRetry = false;
+      fetchData(refresh: _items.isEmpty);
+    }
+  }
+
   void _onNetworkStatusChanged(bool isOnline) {
     if (_disposed || !isOnline) return;
     if (_errorMessage != null || _items.isEmpty) {
+      if (!_isActive) {
+        _needsOnlineRetry = true;
+        return;
+      }
+      _needsOnlineRetry = false;
       fetchData(refresh: _items.isEmpty);
     }
   }

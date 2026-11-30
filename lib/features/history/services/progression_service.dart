@@ -436,12 +436,17 @@ class ProgressionService extends ChangeNotifier {
     }
     try {
       final box = HiveStorage.progressionBox;
-      await box.clear();
       final map = <String, dynamic>{};
       for (final p in progressions) {
         map[p.mangaId] = p.toJson();
       }
-      await box.putAll(map);
+      final keysToRemove = box.keys.where((k) => !map.containsKey(k)).toList();
+      if (keysToRemove.isNotEmpty) {
+        await box.deleteAll(keysToRemove);
+      }
+      if (map.isNotEmpty) {
+        await box.putAll(map);
+      }
     } catch (_) {}
   }
 

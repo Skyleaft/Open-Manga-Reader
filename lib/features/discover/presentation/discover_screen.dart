@@ -18,8 +18,14 @@ import 'widgets/filter_dialog.dart';
 class DiscoverScreen extends StatefulWidget {
   final String? initialSearch;
   final String? sortBy;
+  final bool isActive;
 
-  const DiscoverScreen({super.key, this.initialSearch, this.sortBy});
+  const DiscoverScreen({
+    super.key,
+    this.initialSearch,
+    this.sortBy,
+    this.isActive = true,
+  });
 
   @override
   State<DiscoverScreen> createState() => _DiscoverScreenState();
@@ -44,6 +50,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       initialSearch: widget.initialSearch,
       initialSortBy: widget.sortBy,
     );
+    _controller.setActive(widget.isActive);
     _controller.addListener(_onControllerChanged);
     _scrollController = ScrollController()..addListener(_onScroll);
     _controller.fetchData(refresh: true);
@@ -56,6 +63,9 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   @override
   void didUpdateWidget(covariant DiscoverScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActive != widget.isActive) {
+      _controller.setActive(widget.isActive);
+    }
     _controller.updateParamsIfChanged(
       initialSearch: widget.initialSearch,
       sortBy: widget.sortBy,
@@ -145,7 +155,7 @@ class _DiscoverScreenState extends State<DiscoverScreen>
   }
 
   SliverGridDelegateWithFixedCrossAxisCount _buildGridDelegate() {
-    final screenWidth = MediaQuery.of(context).size.width;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final isTablet = screenWidth >= 600;
     final isDesktop = screenWidth >= 1024;
 

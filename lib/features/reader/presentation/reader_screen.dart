@@ -76,7 +76,6 @@ class _ReaderScreenState extends State<ReaderScreen>
       _restoreInitialScroll();
     }
 
-    _transformationController.addListener(_onTransformationChanged);
     _scrollController.addListener(_onScroll);
   }
 
@@ -91,16 +90,11 @@ class _ReaderScreenState extends State<ReaderScreen>
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _pageController.dispose();
-    _transformationController.removeListener(_onTransformationChanged);
     _transformationController.dispose();
     _animationController.dispose();
     _controller.removeListener(_onControllerChanged);
     _controller.dispose();
     super.dispose();
-  }
-
-  void _onTransformationChanged() {
-    setState(() {});
   }
 
   GlobalKey _getPageKey(int index) {
@@ -152,7 +146,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         return;
       }
 
-      final screenWidth = MediaQuery.of(context).size.width;
+      final screenWidth = MediaQuery.sizeOf(context).width;
       final contentWidth = (screenWidth < 800.0 ? screenWidth : 800.0);
       final maxScroll = _scrollController.hasClients
           ? _scrollController.position.maxScrollExtent
@@ -281,7 +275,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     }
 
     int? activePage;
-    final screenHeight = MediaQuery.of(context).size.height;
+    final screenHeight = MediaQuery.sizeOf(context).height;
     final targetYThreshold = screenHeight * 0.35;
 
     // 1. If at or near the bottom of the chapter, immediately set activePage to the last page
@@ -309,7 +303,7 @@ class _ReaderScreenState extends State<ReaderScreen>
 
       if (activePage == null && maxScroll > 0) {
         final currentScroll = position.pixels;
-        final screenWidth = MediaQuery.of(context).size.width;
+        final screenWidth = MediaQuery.sizeOf(context).width;
         final contentWidth = (screenWidth < 800.0 ? screenWidth : 800.0);
         final focalPoint = currentScroll + (screenHeight * 0.35);
         double cumulativeOffset = 0.0;
@@ -670,7 +664,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       if (!_scrollController.hasClients) return false;
 
       const double scrollAmount = 200.0;
-      final double pageAmount = MediaQuery.of(context).size.height * 0.8;
+      final double pageAmount = MediaQuery.sizeOf(context).height * 0.8;
 
       if (key == LogicalKeyboardKey.arrowDown ||
           key == LogicalKeyboardKey.keyS) {
@@ -1179,7 +1173,7 @@ class _ReaderScreenState extends State<ReaderScreen>
               AnimatedPositioned(
                 duration: const Duration(milliseconds: 300),
                 top: (_controller.showUI ? 72 : 12) +
-                    MediaQuery.of(context).padding.top,
+                    MediaQuery.paddingOf(context).top,
                 left: 0,
                 right: 0,
                 child: const ConnectivityBanner(
@@ -1488,9 +1482,9 @@ class _ReaderScreenState extends State<ReaderScreen>
                                     _scrollController.hasClients) {
                                   _controller.setRestoringScroll(false);
                                   final targetIndex = targetPage - 1;
-                                  final screenWidth = MediaQuery.of(
+                                  final screenWidth = MediaQuery.sizeOf(
                                     context,
-                                  ).size.width;
+                                  ).width;
                                   final contentWidth = (screenWidth < 800.0
                                       ? screenWidth
                                       : 800.0);

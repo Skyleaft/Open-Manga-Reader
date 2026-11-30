@@ -162,23 +162,37 @@ class NetworkStatusService with WidgetsBindingObserver {
     if (kIsWeb) {
       return true;
     }
+
+    // Probe public DNS and configured backend concurrently; succeed on first hit.
+    final completer = Completer<bool>();
+    final probes = <Future<void>>[
+      _probeDns('one.one.one.one', completer),
+      _probeDns('google.com', completer),
+      _probeBackendSocket(completer),
+    ];
+
+    Future.wait(probes).then((_) {
+      if (!completer.isCompleted) {
+        completer.complete(false);
+      }
+    });
+
+    return completer.future;
+  }
+
+  Future<void> _probeDns(String host, Completer<bool> completer) async {
     try {
-      final result = await InternetAddress.lookup('one.one.one.one')
+      final result = await InternetAddress.lookup(host)
           .timeout(const Duration(milliseconds: 2500));
-      if (result.isNotEmpty && result[0].rawAddress.isNotEmpty) {
-        return true;
+      if (result.isNotEmpty &&
+          result[0].rawAddress.isNotEmpty &&
+          !completer.isCompleted) {
+        completer.complete(true);
       }
     } catch (_) {}
+  }
 
-    try {
-      final fallback = await InternetAddress.lookup('google.com')
-          .timeout(const Duration(milliseconds: 2500));
-      if (fallback.isNotEmpty && fallback[0].rawAddress.isNotEmpty) {
-        return true;
-      }
-    } catch (_) {}
-
-    // Fallback: verify reachability to configured self-hosted / LAN backend
+  Future<void> _probeBackendSocket(Completer<bool> completer) async {
     try {
       final uri = Uri.tryParse(AppConfig.baseUrl);
       if (uri != null && uri.host.isNotEmpty) {
@@ -191,11 +205,11 @@ class NetworkStatusService with WidgetsBindingObserver {
           timeout: const Duration(seconds: 2),
         );
         socket.destroy();
-        return true;
+        if (!completer.isCompleted) {
+          completer.complete(true);
+        }
       }
     } catch (_) {}
-
-    return false;
   }
 
   void reportNetworkError() {
