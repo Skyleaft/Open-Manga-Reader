@@ -18,10 +18,12 @@ enum ChapterFilterOption {
   all,
   unreadOnly,
   readOnly,
+  brokenPages,
 }
 
 class MangaDetailController extends ChangeNotifier {
-  final MangaDetail manga;
+  MangaDetail _manga;
+  MangaDetail get manga => _manga;
   final MangaApiService _apiService;
   final ProgressionService _progressionService;
   final LibraryService _libraryService;
@@ -30,6 +32,7 @@ class MangaDetailController extends ChangeNotifier {
 
   List<Chapter> _chapters = [];
   bool _isLoadingChapters = true;
+  bool _isRefreshingMetadata = false;
   bool _isInLibrary = false;
   bool _isFavorite = false;
   String? _libraryStatus;
@@ -74,6 +77,7 @@ class MangaDetailController extends ChangeNotifier {
   bool _isMangaNotFound = false;
   bool get isMangaNotFound => _isMangaNotFound;
   bool get isLoadingChapters => _isLoadingChapters;
+  bool get isRefreshingMetadata => _isRefreshingMetadata;
   bool get isInLibrary => _isInLibrary;
   bool get isFavorite => _isFavorite;
   String? get libraryStatus => _libraryStatus;
@@ -117,13 +121,14 @@ class MangaDetailController extends ChangeNotifier {
       _chapterLogsMap[chapterNumber];
 
   MangaDetailController({
-    required this.manga,
+    required MangaDetail manga,
     MangaApiService? apiService,
     ProgressionService? progressionService,
     LibraryService? libraryService,
     MangaDetailService? detailService,
     MangaSignalRService? signalRService,
-  }) : _apiService = apiService ?? getIt<MangaApiService>(),
+  }) : _manga = manga,
+       _apiService = apiService ?? getIt<MangaApiService>(),
        _progressionService = progressionService ?? getIt<ProgressionService>(),
        _libraryService = libraryService ?? getIt<LibraryService>(),
        _detailService = detailService ?? getIt<MangaDetailService>(),
@@ -356,8 +361,11 @@ class MangaDetailController extends ChangeNotifier {
         if (!titleMatch && !numberMatch) return false;
       }
 
-      // 2. Read / Unread Status Filter
+      // 2. Read / Unread / Broken Pages Filter
       if (_chapterFilter != ChapterFilterOption.all) {
+        if (_chapterFilter == ChapterFilterOption.brokenPages) {
+          return c.brokenPageCount > 0;
+        }
         final isRead = isChapterRead(c);
         if (_chapterFilter == ChapterFilterOption.unreadOnly && isRead) {
           return false;
@@ -522,12 +530,7 @@ class MangaDetailController extends ChangeNotifier {
     _chaptersCancelToken = CancelToken();
 
     try {
-      final chaptersData = await _apiService.getMangaChapters(
-        manga.id,
-        cancelToken: _chaptersCancelToken,
-      );
-      _chapters = chaptersData.map((e) => Chapter.fromMap(e)).toList();
-      _sortChapters();
+      await _fetchFreshDetailAndChapters();
       _isLoadingChapters = false;
 
       final freshDetail = _buildUpdatedDetail(_chapters);
@@ -548,6 +551,56 @@ class MangaDetailController extends ChangeNotifier {
         return;
       }
       _isLoadingChapters = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _fetchFreshDetailAndChapters() async {
+    try {
+      final detailMap = await _apiService.getMangaDetail(manga.id);
+      if (detailMap.isNotEmpty) {
+        final refreshed = MangaDetail.fromMap(detailMap);
+        _manga = refreshed;
+        if (refreshed.chapters.isNotEmpty) {
+          _chapters = List.from(refreshed.chapters);
+          _sortChapters();
+          return;
+        }
+      }
+    } catch (e) {
+      if (e is DioException &&
+          (e.type == DioExceptionType.cancel ||
+              e.response?.statusCode == 404)) {
+        rethrow;
+      }
+    }
+
+    final chaptersData = await _apiService.getMangaChapters(
+      manga.id,
+      cancelToken: _chaptersCancelToken,
+    );
+    _chapters = chaptersData.map((e) => Chapter.fromMap(e)).toList();
+    _sortChapters();
+  }
+
+  Future<bool> refreshMetadata() async {
+    if (_isRefreshingMetadata) return false;
+    _isRefreshingMetadata = true;
+    notifyListeners();
+
+    try {
+      await _apiService.updateMangaMetadata(manga.id);
+      await _fetchFreshDetailAndChapters();
+      final freshDetail = _buildUpdatedDetail(_chapters);
+      await _detailService.saveDetail(freshDetail);
+      return true;
+    } catch (e) {
+      if (e is DioException && e.response?.statusCode == 404) {
+        await _handleMangaDeleted();
+      }
+      rethrow;
+    } finally {
+      _isRefreshingMetadata = false;
       notifyListeners();
     }
   }

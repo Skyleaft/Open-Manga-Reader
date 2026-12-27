@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
+import '../../../core/constants/app_colors.dart';
 import '../../../core/di/injection.dart';
+import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/app_bottom_nav.dart';
 import '../../../core/widgets/connectivity_banner.dart';
 import '../../discover/presentation/discover_screen.dart';
@@ -123,40 +126,145 @@ class _MainScreenState extends State<MainScreen> {
           SystemNavigator.pop();
         }
       },
-      child: Scaffold(
-        body: Stack(
-          children: [
-            PageView(
-              controller: _pageController,
-              physics: const BouncingScrollPhysics(),
-              onPageChanged: (index) {
-                if (_currentIndex != index) {
-                  setState(() {
-                    _currentIndex = index;
-                  });
-                }
-              },
-              children: screens,
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const ConnectivityBanner(
-                    margin: EdgeInsets.fromLTRB(20, 0, 20, 8),
-                  ),
-                  AppBottomNav(
-                    currentIndex: _currentIndex,
-                    onTap: _navigateTo,
-                  ),
-                ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isDesktop = constraints.maxWidth >= 1024;
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+          final colorScheme = Theme.of(context).colorScheme;
+
+          final content = Stack(
+            children: [
+              PageView(
+                controller: _pageController,
+                physics: isDesktop
+                    ? const NeverScrollableScrollPhysics()
+                    : const BouncingScrollPhysics(),
+                onPageChanged: (index) {
+                  if (_currentIndex != index) {
+                    setState(() {
+                      _currentIndex = index;
+                    });
+                  }
+                },
+                children: screens,
               ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ConnectivityBanner(
+                      margin: EdgeInsets.fromLTRB(
+                        20,
+                        0,
+                        20,
+                        isDesktop ? 16 : 8,
+                      ),
+                    ),
+                    if (!isDesktop)
+                      AppBottomNav(
+                        currentIndex: _currentIndex,
+                        onTap: _navigateTo,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          );
+
+          if (!isDesktop) {
+            return Scaffold(body: content);
+          }
+
+          return Scaffold(
+            body: Row(
+              children: [
+                Container(
+                  width: 84,
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF0F172A)
+                        : Colors.white,
+                    border: Border(
+                      right: BorderSide(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : Colors.black.withValues(alpha: 0.06),
+                      ),
+                    ),
+                  ),
+                  child: NavigationRail(
+                    backgroundColor: Colors.transparent,
+                    selectedIndex: _currentIndex,
+                    labelType: NavigationRailLabelType.all,
+                    indicatorColor: colorScheme.primary.withValues(
+                      alpha: isDark ? 0.22 : 0.14,
+                    ),
+                    selectedIconTheme: IconThemeData(color: colorScheme.primary),
+                    unselectedIconTheme: IconThemeData(
+                      color: isDark ? Colors.white54 : Colors.black45,
+                    ),
+                    selectedLabelTextStyle: GoogleFonts.inter(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: colorScheme.primary,
+                    ),
+                    unselectedLabelTextStyle: GoogleFonts.inter(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: isDark ? Colors.white54 : Colors.black45,
+                    ),
+                    onDestinationSelected: (index) {
+                      AppHaptics.selection();
+                      _navigateTo(index);
+                    },
+                    leading: Padding(
+                      padding: const EdgeInsets.only(top: 12, bottom: 20),
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          Icons.menu_book_rounded,
+                          color: AppColors.primary,
+                          size: 22,
+                        ),
+                      ),
+                    ),
+                    destinations: const [
+                      NavigationRailDestination(
+                        icon: Icon(Icons.home_outlined),
+                        selectedIcon: Icon(Icons.home_rounded),
+                        label: Text('Home'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.collections_bookmark_outlined),
+                        selectedIcon: Icon(Icons.collections_bookmark_rounded),
+                        label: Text('Library'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.explore_outlined),
+                        selectedIcon: Icon(Icons.explore_rounded),
+                        label: Text('Discover'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.more_horiz_rounded),
+                        selectedIcon: Icon(Icons.more_horiz_rounded),
+                        label: Text('More'),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(child: content),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

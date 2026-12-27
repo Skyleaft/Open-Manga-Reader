@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/models/manga_summary.dart';
@@ -34,6 +35,7 @@ class _ScrapMangaModalState extends State<ScrapMangaModal> {
   MangaSummary? _selectedExistingManga;
   final _existingSearchController = TextEditingController();
   Timer? _searchDebounce;
+  CancelToken? _detailCancelToken;
 
   @override
   void initState() {
@@ -43,12 +45,16 @@ class _ScrapMangaModalState extends State<ScrapMangaModal> {
 
   @override
   void dispose() {
+    _detailCancelToken?.cancel();
     _existingSearchController.dispose();
     _searchDebounce?.cancel();
     super.dispose();
   }
 
   Future<void> _fetchDetail() async {
+    _detailCancelToken?.cancel();
+    _detailCancelToken = CancelToken();
+
     setState(() {
       _isLoadingDetail = true;
       _error = null;
@@ -58,6 +64,7 @@ class _ScrapMangaModalState extends State<ScrapMangaModal> {
       final data = await widget.apiService.getScrapMangaDetail(
         provider: widget.provider,
         mangaUrl: widget.item.detailUrl,
+        cancelToken: _detailCancelToken,
       );
       if (mounted) {
         setState(() {
@@ -66,6 +73,7 @@ class _ScrapMangaModalState extends State<ScrapMangaModal> {
         });
       }
     } catch (e) {
+      if (e is DioException && e.type == DioExceptionType.cancel) return;
       if (mounted) {
         setState(() {
           _error = e.toString();

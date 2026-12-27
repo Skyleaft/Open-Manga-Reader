@@ -46,6 +46,8 @@ class _MangaDetailChapterHeaderState extends State<MangaDetailChapterHeader> {
         return 'Unread';
       case ChapterFilterOption.readOnly:
         return 'Read';
+      case ChapterFilterOption.brokenPages:
+        return 'Broken Pages';
     }
   }
 
@@ -199,6 +201,10 @@ class _MangaDetailChapterHeaderState extends State<MangaDetailChapterHeader> {
                     const PopupMenuItem(
                       value: ChapterFilterOption.readOnly,
                       child: Text('Read Only'),
+                    ),
+                    const PopupMenuItem(
+                      value: ChapterFilterOption.brokenPages,
+                      child: Text('Broken Pages'),
                     ),
                   ],
                 ),

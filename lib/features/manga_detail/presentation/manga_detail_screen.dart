@@ -356,11 +356,34 @@ class _MangaDetailScreenState extends State<MangaDetailScreen>
                       slivers: [
                         // Responsive Parallax Backdrop Banner Header with Split Hero
                         MangaDetailAppBar(
-                          manga: widget.manga,
+                          manga: _controller.manga,
                           heroImageUrl: heroImageUrl,
                           chapterCount: _controller.chapters.length,
                           heroTag: widget.heroTag,
                           onCoverTap: _openFullScreenCover,
+                          isRefreshingMetadata: _controller.isRefreshingMetadata,
+                          onRefreshMetadata: () async {
+                            AppHaptics.lightImpact();
+                            try {
+                              final updated =
+                                  await _controller.refreshMetadata();
+                              if (updated && context.mounted) {
+                                AlertBanner.show(
+                                  context,
+                                  'Metadata refreshed',
+                                  type: AlertBannerType.success,
+                                );
+                              }
+                            } catch (e) {
+                              if (context.mounted) {
+                                AlertBanner.show(
+                                  context,
+                                  'Failed to refresh metadata: $e',
+                                  type: AlertBannerType.error,
+                                );
+                              }
+                            }
+                          },
                         ),
 
                     // Overview Section: Genres (stretches downward) & Synopsis
@@ -379,15 +402,15 @@ class _MangaDetailScreenState extends State<MangaDetailScreen>
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   MangaDetailExternalProviders(
-                                    manga: widget.manga,
+                                    manga: _controller.manga,
                                   ),
                                   MangaDetailGenres(
-                                    manga: widget.manga,
+                                    manga: _controller.manga,
                                     initialVisibleCount: 9,
                                   ),
                                   const SizedBox(height: 16),
                                   MangaDetailSynopsis(
-                                    description: widget.manga.description,
+                                    description: _controller.manga.description,
                                   ),
                                 ],
                               ),
@@ -856,12 +879,64 @@ class _MangaDetailScreenState extends State<MangaDetailScreen>
                       ),
                     ],
                   )
-                : Text(
-                    _controller.searchQuery.isEmpty
-                        ? 'No chapters available'
-                        : 'No chapters matching "${_controller.searchQuery}"',
-                    style: const TextStyle(color: Colors.grey),
-                  ),
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _controller.searchQuery.isNotEmpty ||
+                                  _controller.chapterFilter !=
+                                      ChapterFilterOption.all
+                              ? Icons.filter_alt_off_rounded
+                              : Icons.menu_book_rounded,
+                          size: 46,
+                          color: isDark ? Colors.white38 : Colors.black26,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          _controller.searchQuery.isNotEmpty
+                              ? 'No chapters matching "${_controller.searchQuery}"'
+                              : _controller.chapterFilter ==
+                                      ChapterFilterOption.brokenPages
+                                  ? 'No chapters with broken pages'
+                                  : _controller.chapterFilter !=
+                                          ChapterFilterOption.all
+                                      ? 'No chapters match this filter'
+                                      : 'No chapters available',
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.inter(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white70 : Colors.black54,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        if (_controller.chapterFilter != ChapterFilterOption.all)
+                          OutlinedButton.icon(
+                            onPressed: () => _controller
+                                .setChapterFilter(ChapterFilterOption.all),
+                            icon: const Icon(Icons.clear_all_rounded, size: 18),
+                            label: const Text('Clear Filter'),
+                          )
+                        else if (_controller.searchQuery.isEmpty)
+                          FilledButton.icon(
+                            onPressed: () async {
+                              try {
+                                _controller.startScrapingFeedback();
+                                await _controller.ensureSignalRConnected();
+                                await _apiService
+                                    .scrapChapterPagesNew(_controller.manga.id);
+                              } catch (e) {
+                                _controller.clearScrapingProgress();
+                              }
+                            },
+                            icon: const Icon(
+                              Icons.cloud_download_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('Scrape Chapters'),
+                          ),
+                      ],
+                    ),
           ),
         ),
       );
