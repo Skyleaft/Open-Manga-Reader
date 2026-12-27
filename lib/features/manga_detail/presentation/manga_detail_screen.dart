@@ -18,6 +18,7 @@ import '../../reader/models/reader_content.dart';
 import '../controllers/manga_detail_controller.dart';
 import '../models/manga_detail.dart';
 import 'widgets/manga_detail_app_bar.dart';
+import 'widgets/manga_detail_external_providers.dart';
 import 'widgets/manga_detail_genres.dart';
 import 'widgets/manga_detail_synopsis.dart';
 import 'widgets/manga_detail_floating_dock.dart';
@@ -377,6 +378,9 @@ class _MangaDetailScreenState extends State<MangaDetailScreen>
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
+                                  MangaDetailExternalProviders(
+                                    manga: widget.manga,
+                                  ),
                                   MangaDetailGenres(
                                     manga: widget.manga,
                                     initialVisibleCount: 9,
@@ -459,11 +463,15 @@ class _MangaDetailScreenState extends State<MangaDetailScreen>
                                   onScrapChapters: () async {
                                     try {
                                       _controller.startScrapingFeedback();
-                                      AlertBanner.show(
-                                        context,
-                                        'Scraping chapters queued...',
-                                        type: AlertBannerType.info,
-                                      );
+                                      await _controller
+                                          .ensureSignalRConnected();
+                                      if (context.mounted) {
+                                        AlertBanner.show(
+                                          context,
+                                          'Scraping chapters queued...',
+                                          type: AlertBannerType.info,
+                                        );
+                                      }
                                       await _apiService
                                           .scrapChapterPagesNew(widget.manga.id);
                                     } catch (e) {

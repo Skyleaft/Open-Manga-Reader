@@ -1,8 +1,12 @@
+import 'external_provider_metadata.dart';
+
 class MangaSummary {
   final String id;
   final int malId;
   final int? anilistId;
   final int? mangaUpdateId;
+  final int? mangaBakaId;
+  final List<ExternalProviderMetadata> externalProviders;
   final String title;
   final String author;
   final String type;
@@ -29,6 +33,8 @@ class MangaSummary {
     required this.malId,
     this.anilistId,
     this.mangaUpdateId,
+    this.mangaBakaId,
+    this.externalProviders = const [],
     required this.title,
     required this.author,
     required this.type,
@@ -57,6 +63,14 @@ class MangaSummary {
       malId: json['malId'] as int? ?? 0,
       anilistId: json['anilistId'] as int?,
       mangaUpdateId: json['mangaUpdateId'] as int?,
+      mangaBakaId: json['mangaBakaId'] as int?,
+      externalProviders: (json['externalProviders'] as List<dynamic>?)
+              ?.whereType<Map>()
+              .map((e) => ExternalProviderMetadata.fromJson(
+                    Map<String, dynamic>.from(e),
+                  ))
+              .toList() ??
+          const [],
       title: json['title'] as String? ?? 'Unknown Title',
       author: json['author'] as String? ?? 'Unknown Author',
       type: json['type'] as String? ?? 'Unknown',
@@ -102,6 +116,10 @@ class MangaSummary {
       'malId': malId,
       'anilistId': anilistId,
       'mangaUpdateId': mangaUpdateId,
+      'mangaBakaId': mangaBakaId,
+      if (externalProviders.isNotEmpty)
+        'externalProviders':
+            externalProviders.map((e) => e.toJson()).toList(),
       'title': title,
       'author': author,
       'type': type,
