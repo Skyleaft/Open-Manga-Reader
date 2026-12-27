@@ -19,7 +19,9 @@ class SearchScrapScreen extends StatefulWidget {
 class _SearchScrapScreenState extends State<SearchScrapScreen> {
   final _searchController = TextEditingController();
   final _apiService = getIt<MangaApiService>();
+  final _scrollController = ScrollController();
 
+  bool _isLoadingProviders = true;
   bool _isLoadingSearch = false;
   List<SearchResult> _searchResults = [];
   List<Map<String, dynamic>> _providers = [];
@@ -41,6 +43,14 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
   List<String>? _cachedGenres;
   List<String>? _cachedTypes;
 
+  bool get _hasActiveFilters =>
+      (_selectedGenres != null && _selectedGenres!.isNotEmpty) ||
+      _selectedType != null ||
+      _selectedStatus != null;
+
+  bool get _isKomikuProvider =>
+      _selectedProviderName.trim().toLowerCase() == 'komiku';
+
   @override
   void initState() {
     super.initState();
@@ -53,16 +63,19 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
     _debounceTimer?.cancel();
     _searchCancelToken?.cancel();
     _searchController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
   Future<void> _loadProviders() async {
     try {
       final response = await _apiService.getScrapProviders();
-      _providers = response;
+      _providers = response
+          .where((p) => (p['providerName'] as String?)?.trim().isNotEmpty == true)
+          .toList();
 
       if (_providers.isNotEmpty) {
-        _selectedProviderName = _providers[0]['providerName'];
+        _selectedProviderName = _providers[0]['providerName'] as String;
       }
     } catch (_) {
       _providers = [
@@ -72,25 +85,32 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
       _selectedProviderName = 'Komiku';
     }
 
-    if (mounted) setState(() {});
-    _performSearch();
+    if (mounted) {
+      setState(() => _isLoadingProviders = false);
+      _performSearch(resetPage: true);
+    }
   }
 
   void _onSearchChanged() {
     final query = _searchController.text;
     if (_searchQuery == query) return;
-    _searchQuery = query;
+    setState(() => _searchQuery = query);
 
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 500), () {
       if (!mounted) return;
-      _currentPage = 1;
-      _hasMoreResults = true;
-      _performSearch();
+      _performSearch(resetPage: true);
     });
   }
 
-  Future<void> _performSearch() async {
+  Future<void> _performSearch({bool resetPage = false}) async {
+    if (_selectedProviderName.isEmpty) return;
+
+    if (resetPage) {
+      _currentPage = 1;
+      _hasMoreResults = true;
+    }
+
     final query = _searchQuery.trim();
     final currentRequestCounter = ++_searchRequestCounter;
 
@@ -108,27 +128,43 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
 
     try {
       final results = await _apiService.searchScrapSource(
-        keyword: query,
+        keyword: query.isEmpty ? null : query,
         genres: _selectedGenres,
         status: _selectedStatus,
         type: _selectedType,
         page: _currentPage,
         provider: _selectedProviderName,
+        cancelToken: _searchCancelToken,
       );
 
       if (currentRequestCounter != _searchRequestCounter) return;
       if (!mounted) return;
 
+      final newItems = results.map((e) => SearchResult.fromJson(e)).toList();
+
       setState(() {
-        final newItems = results.map((e) => SearchResult.fromJson(e)).toList();
         if (_currentPage == 1) {
           _searchResults = newItems;
         } else {
-          _searchResults.addAll(newItems);
+          // Deduplicate by detailUrl so providers that ignore `Page` on keyword
+          // search (e.g., Komiku /api/search?q=...) stop paginating cleanly.
+          final existingUrls = _searchResults.map((e) => e.detailUrl).toSet();
+          final uniqueNewItems = newItems
+              .where((item) => item.detailUrl.isEmpty || !existingUrls.contains(item.detailUrl))
+              .toList();
+          _searchResults.addAll(uniqueNewItems);
+          if (uniqueNewItems.isEmpty) {
+            _hasMoreResults = false;
+          }
         }
 
         _isLoadingSearch = false;
-        _hasMoreResults = newItems.isNotEmpty;
+        // Komiku's /api/search?q=... endpoint does not paginate.
+        if (_isKomikuProvider && query.isNotEmpty) {
+          _hasMoreResults = false;
+        } else if (newItems.isEmpty) {
+          _hasMoreResults = false;
+        }
       });
     } catch (e) {
       if (e is DioException && e.type == DioExceptionType.cancel) {
@@ -139,10 +175,29 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
       if (!mounted) return;
 
       setState(() {
-        _error = e.toString();
+        _error = e is DioException
+            ? (e.message ?? 'Network error occurred.')
+            : e.toString();
         _isLoadingSearch = false;
       });
     }
+  }
+
+  void _clearAllFilters() {
+    setState(() {
+      _selectedGenres = null;
+      _selectedType = null;
+      _selectedStatus = null;
+    });
+    _performSearch(resetPage: true);
+  }
+
+  void _removeGenreFilter(String genre) {
+    final updated = List<String>.from(_selectedGenres ?? [])..remove(genre);
+    setState(() {
+      _selectedGenres = updated.isEmpty ? null : updated;
+    });
+    _performSearch(resetPage: true);
   }
 
   void _showScrapModal(SearchResult item) {
@@ -250,6 +305,28 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (_isKomikuProvider) ...[
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.amber.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.info_outline, size: 16, color: Colors.amber),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Komiku uses the first selected genre when browsing, and ignores filters when searching by keyword.',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (genres.isNotEmpty) ...[
                   const Text(
                     'Genres',
@@ -266,7 +343,13 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
                         onSelected: (bool selected) {
                           setDialogState(() {
                             if (selected) {
-                              selectedGenres.add(genre);
+                              if (_isKomikuProvider) {
+                                selectedGenres
+                                  ..clear()
+                                  ..add(genre);
+                              } else {
+                                selectedGenres.add(genre);
+                              }
                             } else {
                               selectedGenres.remove(genre);
                             }
@@ -293,8 +376,9 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
                         onSelected: (bool selected) {
                           setDialogState(() {
                             if (selected) {
-                              selectedTypes.clear();
-                              selectedTypes.add(type);
+                              selectedTypes
+                                ..clear()
+                                ..add(type);
                             } else {
                               selectedTypes.remove(type);
                             }
@@ -364,12 +448,84 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
                   _selectedType =
                       selectedTypes.isEmpty ? null : selectedTypes.first;
                   _selectedStatus = selectedStatus;
-                  _currentPage = 1;
-                  _hasMoreResults = true;
                 });
-                _performSearch();
+                _performSearch(resetPage: true);
               },
               child: const Text('Apply Filter'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActiveFiltersBar(bool isDarkMode) {
+    if (!_hasActiveFilters) return const SizedBox.shrink();
+
+    final chips = <Widget>[];
+    if (_selectedType != null) {
+      chips.add(
+        InputChip(
+          label: Text('Type: $_selectedType', style: const TextStyle(fontSize: 11)),
+          onDeleted: () {
+            setState(() => _selectedType = null);
+            _performSearch(resetPage: true);
+          },
+          visualDensity: VisualDensity.compact,
+        ),
+      );
+    }
+    if (_selectedStatus != null) {
+      chips.add(
+        InputChip(
+          label: Text(
+            'Status: ${_selectedStatus![0].toUpperCase()}${_selectedStatus!.substring(1)}',
+            style: const TextStyle(fontSize: 11),
+          ),
+          onDeleted: () {
+            setState(() => _selectedStatus = null);
+            _performSearch(resetPage: true);
+          },
+          visualDensity: VisualDensity.compact,
+        ),
+      );
+    }
+    if (_selectedGenres != null) {
+      for (final genre in _selectedGenres!) {
+        chips.add(
+          InputChip(
+            label: Text(genre, style: const TextStyle(fontSize: 11)),
+            onDeleted: () => _removeGenreFilter(genre),
+            visualDensity: VisualDensity.compact,
+          ),
+        );
+      }
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(left: 16, right: 16, top: 4),
+      child: SizedBox(
+        height: 36,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          children: [
+            ...chips.map((c) => Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: c,
+                )),
+            TextButton(
+              onPressed: _clearAllFilters,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              child: Text(
+                'Clear All',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: isDarkMode ? Colors.red[300] : Colors.red[700],
+                ),
+              ),
             ),
           ],
         ),
@@ -389,10 +545,12 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
         ? Colors.white.withValues(alpha: 0.05)
         : Colors.black.withValues(alpha: 0.08);
 
-    final hasActiveFilters =
-        (_selectedGenres != null && _selectedGenres!.isNotEmpty) ||
-        _selectedType != null ||
-        _selectedStatus != null;
+    final validProviderNames = _providers
+        .map((p) => p['providerName'] as String)
+        .toSet();
+    final dropdownValue = validProviderNames.contains(_selectedProviderName)
+        ? _selectedProviderName
+        : null;
 
     return Scaffold(
       backgroundColor: backgroundColor,
@@ -416,9 +574,10 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
             children: [
               IconButton(
                 icon: Icon(Icons.tune, color: textColor),
+                tooltip: 'Filter results',
                 onPressed: _showFilterDialog,
               ),
-              if (hasActiveFilters)
+              if (_hasActiveFilters)
                 Positioned(
                   top: 8,
                   right: 8,
@@ -463,6 +622,7 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
                   Expanded(
                     child: TextField(
                       controller: _searchController,
+                      textInputAction: TextInputAction.search,
                       decoration: InputDecoration(
                         hintText: 'Search titles, authors, or genres...',
                         hintStyle: TextStyle(
@@ -478,20 +638,19 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
                             ? IconButton(
                                 icon: const Icon(Icons.clear, size: 18),
                                 onPressed: () {
+                                  _debounceTimer?.cancel();
                                   _searchController.clear();
-                                  _searchQuery = '';
-                                  _currentPage = 1;
-                                  _performSearch();
+                                  setState(() => _searchQuery = '');
+                                  _performSearch(resetPage: true);
                                 },
                               )
                             : null,
                       ),
                       style: TextStyle(fontSize: 14, color: textColor),
                       onSubmitted: (value) {
-                        _searchQuery = value.trim();
-                        _currentPage = 1;
-                        _hasMoreResults = true;
-                        _performSearch();
+                        _debounceTimer?.cancel();
+                        setState(() => _searchQuery = value);
+                        _performSearch(resetPage: true);
                       },
                     ),
                   ),
@@ -499,7 +658,12 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
               ),
             ),
           ),
-          if (_providers.isNotEmpty)
+          if (_isLoadingProviders)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: LinearProgressIndicator(minHeight: 2),
+            )
+          else if (_providers.isNotEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               child: Container(
@@ -516,16 +680,17 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
                   ],
                 ),
                 child: DropdownButton<String>(
-                  value: _selectedProviderName,
+                  value: dropdownValue,
                   isExpanded: true,
                   underline: const SizedBox.shrink(),
                   dropdownColor: cardColor,
                   style: TextStyle(color: textColor, fontSize: 14),
                   items: _providers.map((provider) {
+                    final name = provider['providerName'] as String;
                     return DropdownMenuItem<String>(
-                      value: provider['providerName'],
+                      value: name,
                       child: Text(
-                        'Provider: ${provider['providerName']}',
+                        'Provider: $name',
                         style: TextStyle(color: textColor, fontSize: 14),
                       ),
                     );
@@ -537,13 +702,39 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
                       _selectedGenres = null;
                       _selectedStatus = null;
                       _selectedType = null;
-                      _currentPage = 1;
-                      _hasMoreResults = true;
                       _searchResults = [];
                     });
-                    _performSearch();
+                    _performSearch(resetPage: true);
                   },
                 ),
+              ),
+            ),
+          _buildActiveFiltersBar(isDarkMode),
+          if (_isKomikuProvider &&
+              _searchQuery.trim().isNotEmpty &&
+              _hasActiveFilters)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.info_outline,
+                    size: 13,
+                    color: isDarkMode ? Colors.amber[300] : Colors.amber[800],
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Komiku keyword search ignores active filters & pagination.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: isDarkMode
+                            ? Colors.amber[300]
+                            : Colors.amber[800],
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           Padding(
@@ -552,16 +743,16 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  _searchQuery.isNotEmpty
+                  _searchQuery.trim().isNotEmpty
                       ? 'Search Results (${_searchResults.length})'
-                      : 'Search Results (${_searchResults.length})',
+                      : 'Latest Releases (${_searchResults.length})',
                   style: TextStyle(
                     color: isDarkMode ? Colors.grey[400] : Colors.grey,
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                if (_providers.isNotEmpty)
+                if (_providers.isNotEmpty && _selectedProviderName.isNotEmpty)
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
@@ -606,7 +797,7 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
                       ),
                     ),
                     TextButton(
-                      onPressed: _performSearch,
+                      onPressed: () => _performSearch(resetPage: _currentPage == 1),
                       child: const Text('Retry', style: TextStyle(fontSize: 12)),
                     ),
                   ],
@@ -628,9 +819,10 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            _searchQuery.isEmpty
-                                ? 'Search for manga from source'
-                                : 'No manga found on $_selectedProviderName',
+                            _searchQuery.trim().isEmpty
+                                ? 'No manga found on $_selectedProviderName'
+                                : 'No results for "${_searchQuery.trim()}"',
+                            textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w600,
@@ -639,8 +831,8 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            _searchQuery.isEmpty
-                                ? 'Type a title or author to browse online scrap sources.'
+                            _hasActiveFilters
+                                ? 'Try clearing filters or switching providers.'
                                 : 'Try searching another keyword or switch providers.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
@@ -648,6 +840,14 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
                               color: isDarkMode ? Colors.grey[400] : Colors.grey[600],
                             ),
                           ),
+                          if (_hasActiveFilters) ...[
+                            const SizedBox(height: 16),
+                            OutlinedButton.icon(
+                              onPressed: _clearAllFilters,
+                              icon: const Icon(Icons.filter_alt_off, size: 16),
+                              label: const Text('Clear Filters'),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -662,38 +862,44 @@ class _SearchScrapScreenState extends State<SearchScrapScreen> {
   Widget _buildResultsList() {
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
 
-    return NotificationListener<ScrollNotification>(
-      onNotification: (notification) {
-        if (notification is ScrollUpdateNotification) {
-          final metrics = notification.metrics;
-          if (metrics.pixels >= metrics.maxScrollExtent - 150 &&
-              _hasMoreResults &&
-              !_isLoadingSearch) {
-            _loadMore();
+    return RefreshIndicator(
+      color: AppColors.primary,
+      onRefresh: () => _performSearch(resetPage: true),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (notification is ScrollUpdateNotification) {
+            final metrics = notification.metrics;
+            if (metrics.pixels >= metrics.maxScrollExtent - 150 &&
+                _hasMoreResults &&
+                !_isLoadingSearch) {
+              _loadMore();
+            }
           }
-        }
-        return false;
-      },
-      child: ListView.builder(
-        padding: const EdgeInsets.only(bottom: 24),
-        itemCount: _searchResults.length + (_isLoadingSearch ? 1 : 0),
-        itemBuilder: (context, index) {
-          if (index < _searchResults.length) {
-            final item = _searchResults[index];
-            return SearchScrapCard(
-              item: item,
-              isDarkMode: isDarkMode,
-              onScrap: () => _showScrapModal(item),
-            );
-          } else {
-            return Padding(
-              padding: const EdgeInsets.all(16),
-              child: Center(
-                child: CircularProgressIndicator(color: AppColors.primary),
-              ),
-            );
-          }
+          return false;
         },
+        child: ListView.builder(
+          controller: _scrollController,
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(bottom: 24),
+          itemCount: _searchResults.length + (_isLoadingSearch ? 1 : 0),
+          itemBuilder: (context, index) {
+            if (index < _searchResults.length) {
+              final item = _searchResults[index];
+              return SearchScrapCard(
+                item: item,
+                isDarkMode: isDarkMode,
+                onScrap: () => _showScrapModal(item),
+              );
+            } else {
+              return Padding(
+                padding: const EdgeInsets.all(16),
+                child: Center(
+                  child: CircularProgressIndicator(color: AppColors.primary),
+                ),
+              );
+            }
+          },
+        ),
       ),
     );
   }

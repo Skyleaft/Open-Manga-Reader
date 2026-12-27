@@ -14,6 +14,11 @@ class SearchScrapCard extends StatelessWidget {
     required this.onScrap,
   });
 
+  String _formatChapterNumber(double value) {
+    if (value % 1 == 0) return value.toInt().toString();
+    return value.toString();
+  }
+
   @override
   Widget build(BuildContext context) {
     final cardColor = isDarkMode ? AppColors.cardDark : Colors.white;
@@ -22,7 +27,7 @@ class SearchScrapCard extends StatelessWidget {
         ? Colors.black.withValues(alpha: 0.3)
         : Colors.black.withValues(alpha: 0.08);
 
-    final bool inLibrary = item.mangaId != null;
+    final bool inLibrary = item.mangaId != null && item.mangaId!.isNotEmpty;
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -178,7 +183,7 @@ class SearchScrapCard extends StatelessWidget {
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
-                                  'Ch. ${item.latestChapterNumber.toInt()}',
+                                  'Ch. ${_formatChapterNumber(item.latestChapterNumber)}',
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: isDarkMode
@@ -215,7 +220,7 @@ class SearchScrapCard extends StatelessWidget {
                                   ),
                                   const SizedBox(width: 4),
                                   Text(
-                                    'Last: ${item.currentChapterNumber?.toInt() ?? 0}',
+                                    'Last: ${_formatChapterNumber(item.currentChapterNumber ?? 0)}',
                                     style: TextStyle(
                                       fontSize: 11,
                                       color: isDarkMode
@@ -325,6 +330,19 @@ class SearchScrapCard extends StatelessWidget {
             ? Image.network(
                 item.thumbnail,
                 fit: BoxFit.cover,
+                loadingBuilder: (context, child, loadingProgress) {
+                  if (loadingProgress == null) return child;
+                  return Center(
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.primary.withValues(alpha: 0.6),
+                      ),
+                    ),
+                  );
+                },
                 errorBuilder: (_, _, _) => _buildPlaceholder(),
               )
             : _buildPlaceholder(),

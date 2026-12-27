@@ -677,8 +677,9 @@ class MangaApiService {
     String? linkId,
   }) async {
     try {
+      final normalizedProvider = provider.trim().toLowerCase();
       await _dio.post(
-        '/api/v1/scrapper/$provider',
+        '/api/v1/scrapper/$normalizedProvider',
         data: {
           'mangaUrl': mangaUrl,
           'scrapChapterPages': scrapChapters,
@@ -693,11 +694,14 @@ class MangaApiService {
   Future<Map<String, dynamic>> getScrapMangaDetail({
     required String provider,
     required String mangaUrl,
+    CancelToken? cancelToken,
   }) async {
     try {
+      final normalizedProvider = provider.trim().toLowerCase();
       final response = await _dio.get(
-        '/api/v1/scrapper/$provider/detail',
+        '/api/v1/scrapper/$normalizedProvider/detail',
         queryParameters: {'mangaUrl': mangaUrl},
+        cancelToken: cancelToken,
       );
       final unwrapped = _unwrap(response.data);
       return unwrapped is Map<String, dynamic>
@@ -715,17 +719,22 @@ class MangaApiService {
     String? type,
     int page = 1,
     required String provider,
+    CancelToken? cancelToken,
   }) async {
     try {
+      final normalizedProvider = provider.trim().toLowerCase();
+      final cleanKeyword = keyword?.trim();
       final response = await _dio.get(
-        '/api/v1/scrapper/$provider/search',
+        '/api/v1/scrapper/$normalizedProvider/search',
         queryParameters: {
-          'Keyword': ?keyword,
+          if (cleanKeyword != null && cleanKeyword.isNotEmpty)
+            'Keyword': cleanKeyword,
           if (genres != null && genres.isNotEmpty) 'Genres': genres,
-          'Status': ?status,
-          'Type': ?type,
+          if (status != null && status.isNotEmpty) 'Status': status,
+          if (type != null && type.isNotEmpty) 'Type': type,
           'Page': page,
         },
+        cancelToken: cancelToken,
       );
       final unwrapped = _unwrap(response.data);
       if (unwrapped is List) {
