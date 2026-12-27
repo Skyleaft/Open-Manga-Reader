@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:material_ui/material_ui.dart';
+import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/constants/app_colors.dart';
 
 class ReaderSettingsSheet extends StatelessWidget {
@@ -63,9 +64,9 @@ class ReaderSettingsSheet extends StatelessWidget {
                     ),
                   ),
                 ),
-                const Text(
+                Text(
                   'Reading Settings',
-                  style: TextStyle(
+                  style: GoogleFonts.inter(
                     color: Colors.white,
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
@@ -113,12 +114,14 @@ class ReaderSettingsSheet extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           _buildModeSegment(
-                            label: 'LTR (Left to Right)',
+                            label: 'LTR',
+                            icon: Icons.east_rounded,
                             isSelected: !isRtlMode,
                             onTap: () => onRtlModeChanged(false),
                           ),
                           _buildModeSegment(
-                            label: 'RTL (Manga)',
+                            label: 'RTL',
+                            icon: Icons.west_rounded,
                             isSelected: isRtlMode,
                             onTap: () => onRtlModeChanged(true),
                           ),
@@ -220,24 +223,36 @@ class ReaderSettingsSheet extends StatelessWidget {
 
   Widget _buildModeSegment({
     required String label,
+    IconData? icon,
     required bool isSelected,
     required VoidCallback onTap,
   }) {
+    final fg = isSelected ? Colors.black : Colors.white60;
     return GestureDetector(
       onTap: onTap,
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
           color: isSelected ? AppColors.primary : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: isSelected ? Colors.black : Colors.white60,
-            fontSize: 13,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 14, color: fg),
+              const SizedBox(width: 5),
+            ],
+            Text(
+              label,
+              style: GoogleFonts.inter(
+                color: fg,
+                fontSize: 13,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
         ),
       ),
     );

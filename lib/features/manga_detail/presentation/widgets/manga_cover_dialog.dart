@@ -157,10 +157,11 @@ class _MangaCoverViewerState extends State<MangaCoverViewer>
   void _shareCover() {
     final title = widget.manga.title;
     final url = widget.heroImageUrl;
-    // ignore: deprecated_member_use
-    Share.share(
-      'Cover image for "$title":\n$url',
-      subject: 'Cover - $title',
+    SharePlus.instance.share(
+      ShareParams(
+        text: 'Cover image for "$title":\n$url',
+        subject: 'Cover - $title',
+      ),
     );
   }
 

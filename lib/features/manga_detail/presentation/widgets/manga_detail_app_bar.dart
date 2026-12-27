@@ -14,6 +14,8 @@ class MangaDetailAppBar extends StatelessWidget {
   final int chapterCount;
   final String? heroTag;
   final VoidCallback? onCoverTap;
+  final VoidCallback? onRefreshMetadata;
+  final bool isRefreshingMetadata;
 
   const MangaDetailAppBar({
     super.key,
@@ -22,6 +24,8 @@ class MangaDetailAppBar extends StatelessWidget {
     this.chapterCount = 0,
     this.heroTag,
     this.onCoverTap,
+    this.onRefreshMetadata,
+    this.isRefreshingMetadata = false,
   });
 
   @override
@@ -68,6 +72,20 @@ class MangaDetailAppBar extends StatelessWidget {
         ),
       ),
       actions: [
+        if (onRefreshMetadata != null)
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: _GlassCircleButton(
+                icon: Icons.sync_rounded,
+                iconSize: 19,
+                tooltip: 'Refresh Metadata',
+                isDark: isDark,
+                isLoading: isRefreshingMetadata,
+                onPressed: isRefreshingMetadata ? () {} : onRefreshMetadata!,
+              ),
+            ),
+          ),
         Center(
           child: Padding(
             padding: const EdgeInsets.only(right: 16),
@@ -86,8 +104,12 @@ class MangaDetailAppBar extends StatelessWidget {
                     'Web link: $webShareUrl\n'
                     'Or open in app: $customSchemeUrl';
 
-                // ignore: deprecated_member_use
-                Share.share(shareText, subject: 'Share ${manga.title}');
+                SharePlus.instance.share(
+                  ShareParams(
+                    text: shareText,
+                    subject: 'Share ${manga.title}',
+                  ),
+                );
               },
             ),
           ),
@@ -330,6 +352,7 @@ class _GlassCircleButton extends StatefulWidget {
   final String? tooltip;
   final VoidCallback onPressed;
   final bool isDark;
+  final bool isLoading;
 
   const _GlassCircleButton({
     required this.icon,
@@ -337,6 +360,7 @@ class _GlassCircleButton extends StatefulWidget {
     this.tooltip,
     required this.onPressed,
     required this.isDark,
+    this.isLoading = false,
   });
 
   @override
@@ -399,11 +423,20 @@ class _GlassCircleButtonState extends State<_GlassCircleButton> {
               child: IconButton(
                 padding: EdgeInsets.zero,
                 tooltip: widget.tooltip,
-                icon: Icon(
-                  widget.icon,
-                  color: iconColor,
-                  size: widget.iconSize,
-                ),
+                icon: widget.isLoading
+                    ? SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: iconColor,
+                        ),
+                      )
+                    : Icon(
+                        widget.icon,
+                        color: iconColor,
+                        size: widget.iconSize,
+                      ),
                 onPressed: widget.onPressed,
               ),
             ),
