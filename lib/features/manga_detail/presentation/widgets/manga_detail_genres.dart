@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher_string.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/services/haptic_service.dart';
 import '../../models/manga_detail.dart';
@@ -23,95 +22,7 @@ class _MangaDetailGenresState extends State<MangaDetailGenres> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _buildProviderChips(),
-        _buildGenreTags(context),
-      ],
-    );
-  }
-
-  Widget _buildProviderChips() {
-    final hasMal = widget.manga.malId > 0;
-    final hasAnilist =
-        widget.manga.anilistId != null && widget.manga.anilistId! > 0;
-    final hasMangaUpdates =
-        widget.manga.mangaUpdateId != null && widget.manga.mangaUpdateId! > 0;
-
-    if (!hasMal && !hasAnilist && !hasMangaUpdates) {
-      return const SizedBox.shrink();
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          if (hasMal)
-            _buildExternalLinkChip(
-              label: 'MAL',
-              icon: Icons.link_rounded,
-              color: const Color(0xFF2E51A2),
-              url: 'https://myanimelist.net/manga/${widget.manga.malId}',
-            ),
-          if (hasAnilist)
-            _buildExternalLinkChip(
-              label: 'AniList',
-              icon: Icons.tv_rounded,
-              color: const Color(0xFF02A9FF),
-              url: 'https://anilist.co/manga/${widget.manga.anilistId}',
-            ),
-          if (hasMangaUpdates)
-            _buildExternalLinkChip(
-              label: 'MangaUpdates',
-              icon: Icons.menu_book_rounded,
-              color: const Color(0xFF8C52FF),
-              url:
-                  'https://www.mangaupdates.com/series.html?id=${widget.manga.mangaUpdateId}',
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildExternalLinkChip({
-    required String label,
-    required IconData icon,
-    required Color color,
-    required String url,
-  }) {
-    return InkWell(
-      onTap: () => launchUrlString(url),
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: color.withValues(alpha: 0.4), width: 1),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: color),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: GoogleFonts.inter(
-                color: color,
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(width: 3),
-            Icon(Icons.open_in_new_rounded, size: 11, color: color),
-          ],
-        ),
-      ),
-    );
+    return _buildGenreTags(context);
   }
 
   Widget _buildGenreTags(BuildContext context) {

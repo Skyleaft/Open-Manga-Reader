@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../../../core/models/external_provider_metadata.dart';
 import '../../../core/models/manga_summary.dart';
 import '../../../core/models/chapter_page.dart';
 import '../../history/models/progression.dart';
@@ -8,6 +9,8 @@ class MangaDetail {
   final int malId;
   final int? anilistId;
   final int? mangaUpdateId;
+  final int? mangaBakaId;
+  final List<ExternalProviderMetadata> externalProviders;
   final String title;
   final String author;
   final String type;
@@ -32,6 +35,8 @@ class MangaDetail {
     required this.malId,
     this.anilistId,
     this.mangaUpdateId,
+    this.mangaBakaId,
+    this.externalProviders = const [],
     required this.title,
     required this.author,
     required this.type,
@@ -57,6 +62,8 @@ class MangaDetail {
     int? malId,
     int? anilistId,
     int? mangaUpdateId,
+    int? mangaBakaId,
+    List<ExternalProviderMetadata>? externalProviders,
     String? title,
     String? author,
     String? type,
@@ -81,6 +88,8 @@ class MangaDetail {
       malId: malId ?? this.malId,
       anilistId: anilistId ?? this.anilistId,
       mangaUpdateId: mangaUpdateId ?? this.mangaUpdateId,
+      mangaBakaId: mangaBakaId ?? this.mangaBakaId,
+      externalProviders: externalProviders ?? this.externalProviders,
       title: title ?? this.title,
       author: author ?? this.author,
       type: type ?? this.type,
@@ -108,6 +117,14 @@ class MangaDetail {
       malId: map['malId'] as int? ?? map['malID'] as int? ?? 0,
       anilistId: map['anilistId'] as int?,
       mangaUpdateId: map['mangaUpdateId'] as int?,
+      mangaBakaId: map['mangaBakaId'] as int?,
+      externalProviders: (map['externalProviders'] as List<dynamic>?)
+              ?.whereType<Map>()
+              .map((e) => ExternalProviderMetadata.fromJson(
+                    Map<String, dynamic>.from(e),
+                  ))
+              .toList() ??
+          const [],
       title: map['title'] as String? ?? 'Unknown Title',
       author: map['author'] as String? ?? 'Unknown Author',
       type: map['type'] as String? ?? 'Unknown Type',
@@ -149,6 +166,8 @@ class MangaDetail {
       malId: summary.malId,
       anilistId: summary.anilistId,
       mangaUpdateId: summary.mangaUpdateId,
+      mangaBakaId: summary.mangaBakaId,
+      externalProviders: summary.externalProviders,
       title: summary.title,
       author: summary.author,
       type: summary.type,
@@ -218,6 +237,10 @@ class MangaDetail {
       'malId': malId,
       'anilistId': anilistId,
       'mangaUpdateId': mangaUpdateId,
+      'mangaBakaId': mangaBakaId,
+      if (externalProviders.isNotEmpty)
+        'externalProviders':
+            externalProviders.map((e) => e.toJson()).toList(),
       'title': title,
       'author': author,
       'type': type,

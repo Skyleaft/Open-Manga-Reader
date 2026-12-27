@@ -58,6 +58,7 @@ class MangaDetailController extends ChangeNotifier {
 
   Timer? _searchDebounce;
   Timer? _clearScrapingTimer;
+  Timer? _silentRefreshTimer;
   CancelToken? _chaptersCancelToken;
   CancelToken? _recommendationsCancelToken;
   CancelToken? _similarCategoryCancelToken;
@@ -192,16 +193,19 @@ class MangaDetailController extends ChangeNotifier {
 
     _progressSubscription =
         _signalRService.scrapingProgressStream.listen((progress) {
-      if (progress.mangaId == manga.id) {
+      if (progress.mangaId.toLowerCase() == manga.id.toLowerCase()) {
+        // Deduplicate identical consecutive events (backend broadcasts to both Group and All)
+        if (_scrapingProgress != null && _scrapingProgress!.isSameAs(progress)) {
+          return;
+        }
+
         _clearScrapingTimer?.cancel();
         _scrapingProgress = progress;
         notifyListeners();
 
         if (progress.isCompleted) {
-          // Silently refresh chapters after completion
-          Future.delayed(const Duration(milliseconds: 1200), () {
-            _silentRefreshChapters();
-          });
+          // Silently refresh chapters after completion (debounced)
+          _scheduleSilentChapterRefresh(delay: const Duration(milliseconds: 1200));
           // Auto-clear banner after 3.5 seconds
           _clearScrapingTimer = Timer(const Duration(milliseconds: 3500), () {
             _scrapingProgress = null;
@@ -213,10 +217,29 @@ class MangaDetailController extends ChangeNotifier {
 
     _chaptersUpdatedSubscription =
         _signalRService.chaptersUpdatedStream.listen((event) {
-      if (event.mangaId == manga.id) {
+      if (event.mangaId.toLowerCase() == manga.id.toLowerCase()) {
+        // Debounce duplicate ChaptersUpdated events
+        _scheduleSilentChapterRefresh(delay: const Duration(milliseconds: 500));
+      }
+    });
+  }
+
+  void _scheduleSilentChapterRefresh({
+    Duration delay = const Duration(milliseconds: 500),
+  }) {
+    _silentRefreshTimer?.cancel();
+    _silentRefreshTimer = Timer(delay, () {
+      if (!_isDisposed) {
         _silentRefreshChapters();
       }
     });
+  }
+
+  Future<void> ensureSignalRConnected() async {
+    if (!_signalRInitialized) {
+      _initSignalR();
+    }
+    await _signalRService.joinMangaGroup(manga.id);
   }
 
   void startScrapingFeedback() {
@@ -278,6 +301,7 @@ class MangaDetailController extends ChangeNotifier {
     _similarCategoryCancelToken?.cancel();
     _searchDebounce?.cancel();
     _clearScrapingTimer?.cancel();
+    _silentRefreshTimer?.cancel();
   }
 
   @override
@@ -805,6 +829,8 @@ class MangaDetailController extends ChangeNotifier {
       malId: manga.malId,
       anilistId: manga.anilistId,
       mangaUpdateId: manga.mangaUpdateId,
+      mangaBakaId: manga.mangaBakaId,
+      externalProviders: manga.externalProviders,
       title: manga.title,
       author: manga.author,
       type: manga.type,

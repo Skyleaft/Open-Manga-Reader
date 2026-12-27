@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../models/chapter_scraping_progress.dart';
 
@@ -18,6 +19,8 @@ class MangaDetailScrapingProgressCard extends StatelessWidget {
     final isCompleted = progress.isCompleted;
     final isFailed = progress.isFailed;
     final isStarting = progress.isStarting;
+    final isActive = !isCompleted && !isFailed;
+    final displayPercent = progress.percent.clamp(0, 100);
 
     Color cardColor;
     Color accentColor;
@@ -26,48 +29,55 @@ class MangaDetailScrapingProgressCard extends StatelessWidget {
 
     if (isCompleted) {
       cardColor = isDark
-          ? Colors.green.withValues(alpha: 0.15)
-          : Colors.green.withValues(alpha: 0.1);
+          ? Colors.green.withValues(alpha: 0.14)
+          : Colors.green.withValues(alpha: 0.08);
       accentColor = Colors.greenAccent[700] ?? Colors.green;
       statusIcon = Icons.check_circle_rounded;
       statusTitle = 'Scraping Completed';
     } else if (isFailed) {
       cardColor = isDark
-          ? Colors.red.withValues(alpha: 0.15)
-          : Colors.red.withValues(alpha: 0.1);
+          ? Colors.red.withValues(alpha: 0.14)
+          : Colors.red.withValues(alpha: 0.08);
       accentColor = Colors.redAccent;
       statusIcon = Icons.error_outline_rounded;
       statusTitle = 'Scraping Failed';
     } else {
       cardColor = isDark
           ? AppColors.primary.withValues(alpha: 0.12)
-          : AppColors.primary.withValues(alpha: 0.08);
+          : AppColors.primary.withValues(alpha: 0.07);
       accentColor = AppColors.primary;
       statusIcon = Icons.cloud_sync_rounded;
-      statusTitle = isStarting
-          ? 'Queuing scraping task...'
-          : 'Scraping Chapter ${progress.chapterNumber % 1 == 0 ? progress.chapterNumber.toInt() : progress.chapterNumber}';
+      if (isStarting || progress.chapterNumber <= 0) {
+        statusTitle = isStarting
+            ? 'Queuing scraping task...'
+            : 'Scraping chapters...';
+      } else {
+        final formattedCh = progress.chapterNumber % 1 == 0
+            ? progress.chapterNumber.toInt().toString()
+            : progress.chapterNumber.toString();
+        statusTitle = 'Scraping Chapter $formattedCh';
+      }
     }
 
-    final double? progressValue = (isStarting || progress.totalPages == 0)
+    final double? progressValue = (isStarting || progress.totalPages <= 0)
         ? null
-        : (progress.percent / 100.0).clamp(0.0, 1.0);
+        : (displayPercent / 100.0).clamp(0.0, 1.0);
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeInOut,
-      margin: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-      padding: const EdgeInsets.all(16),
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: cardColor,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: accentColor.withValues(alpha: isDark ? 0.35 : 0.25),
-          width: 1.5,
+          width: 1.2,
         ),
         boxShadow: [
           BoxShadow(
-            color: accentColor.withValues(alpha: isDark ? 0.1 : 0.05),
+            color: accentColor.withValues(alpha: isDark ? 0.08 : 0.04),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -80,12 +90,24 @@ class MangaDetailScrapingProgressCard extends StatelessWidget {
           Row(
             children: [
               Container(
-                padding: const EdgeInsets.all(8),
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
-                  color: accentColor.withValues(alpha: 0.2),
+                  color: accentColor.withValues(alpha: 0.18),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(statusIcon, color: accentColor, size: 20),
+                child: Center(
+                  child: isActive && (isStarting || progress.totalPages <= 0)
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: accentColor,
+                          ),
+                        )
+                      : Icon(statusIcon, color: accentColor, size: 19),
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -94,17 +116,17 @@ class MangaDetailScrapingProgressCard extends StatelessWidget {
                   children: [
                     Text(
                       statusTitle,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
+                      style: GoogleFonts.inter(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
                         color: isDark ? Colors.white : Colors.black87,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       _buildSubtitle(),
-                      style: TextStyle(
-                        fontSize: 12,
+                      style: GoogleFonts.inter(
+                        fontSize: 11.5,
                         color: isDark ? Colors.white70 : Colors.black54,
                       ),
                     ),
@@ -114,23 +136,42 @@ class MangaDetailScrapingProgressCard extends StatelessWidget {
               if (isCompleted || isFailed)
                 IconButton(
                   icon: Icon(
-                    Icons.close,
+                    Icons.close_rounded,
                     size: 18,
                     color: isDark ? Colors.white60 : Colors.black45,
                   ),
                   onPressed: onDismiss,
                   tooltip: 'Dismiss',
                   visualDensity: VisualDensity.compact,
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: accentColor.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    '$displayPercent%',
+                    style: GoogleFonts.inter(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: accentColor,
+                    ),
+                  ),
                 ),
             ],
           ),
-          if (!isCompleted && !isFailed) ...[
+          if (isActive) ...[
             const SizedBox(height: 12),
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
               child: LinearProgressIndicator(
                 value: progressValue,
-                backgroundColor: accentColor.withValues(alpha: 0.2),
+                backgroundColor: accentColor.withValues(alpha: 0.18),
                 valueColor: AlwaysStoppedAnimation<Color>(accentColor),
                 minHeight: 6,
               ),
@@ -143,18 +184,18 @@ class MangaDetailScrapingProgressCard extends StatelessWidget {
                   progress.totalPages > 0
                       ? '${progress.downloadedPages} of ${progress.totalPages} pages'
                       : 'Connecting to worker...',
-                  style: TextStyle(
+                  style: GoogleFonts.inter(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
                     color: isDark ? Colors.white60 : Colors.black54,
                   ),
                 ),
                 Text(
-                  '${progress.percent}%',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: accentColor,
+                  progress.status,
+                  style: GoogleFonts.inter(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white54 : Colors.black45,
                   ),
                 ),
               ],
